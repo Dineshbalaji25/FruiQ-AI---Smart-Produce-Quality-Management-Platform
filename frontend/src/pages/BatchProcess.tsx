@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { UploadCloud, CheckCircle, AlertTriangle, RefreshCw, Apple, Camera as CameraIcon, Image as ImageIcon, FileText, Settings, Activity } from 'lucide-react';
+import { CheckCircle, AlertTriangle, RefreshCw, Camera as CameraIcon, Image as ImageIcon, FileText, Settings } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { motion } from 'framer-motion';
 import { Camera } from '../components/upload/Camera';
@@ -83,8 +83,9 @@ export function BatchProcess() {
             }
 
             setResults(data);
-        } catch (err: any) {
-            setError(err.message || 'Failed to perform batch analysis.');
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Failed to perform batch analysis.';
+            setError(message);
         } finally {
             setLoading(false);
         }
@@ -161,10 +162,13 @@ export function BatchProcess() {
             headStyles: { fillColor: [34, 197, 94] }
         });
 
-        doc.text('Detailed Sample Inventory', 15, (doc as any).lastAutoTable.finalY + 15);
+        const docWithTable = doc as unknown as { lastAutoTable: { finalY: number }; internal: { getNumberOfPages: () => number } };
+        const lastY = docWithTable.lastAutoTable.finalY || 100;
+
+        doc.text('Detailed Sample Inventory', 15, lastY + 15);
 
         autoTable(doc, {
-            startY: (doc as any).lastAutoTable.finalY + 20,
+            startY: lastY + 20,
             head: [['Sample ID', 'Classification', 'Score', 'Status', 'In-house Grade']],
             body: results.map(res => [
                 res.filename,
@@ -177,7 +181,7 @@ export function BatchProcess() {
             headStyles: { fillColor: [50, 50, 50] }
         });
 
-        const pageCount = (doc as any).internal.getNumberOfPages();
+        const pageCount = docWithTable.internal.getNumberOfPages();
         for (let i = 1; i <= pageCount; i++) {
             doc.setPage(i);
             doc.setFontSize(8);

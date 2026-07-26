@@ -17,32 +17,45 @@ class PredictionService:
         self.classes = ['fresh', 'rotten', 'formalin']
         
         self.model = None
+        # Candidate paths to search if model_path is missing or relative
+        candidate_paths = []
         if self.model_path:
-            abs_path = os.path.abspath(self.model_path)
-            logger.info(f"Checking for model at relative: {self.model_path}, absolute: {abs_path}")
-            if os.path.exists(self.model_path):
-                logger.info(f"Model file found. Size: {os.path.getsize(self.model_path)} bytes")
+            candidate_paths.append(self.model_path)
+        candidate_paths.extend([
+            './backend/models/trained/efficientnet_v2.keras',
+            './models/trained/efficientnet_v2.keras',
+            '../models/trained/efficientnet_v2.keras',
+            '/app/backend/models/trained/efficientnet_v2.keras',
+            '/app/models/trained/efficientnet_v2.keras'
+        ])
+        
+        target_path = None
+        for path in candidate_paths:
+            if path and os.path.exists(path):
+                target_path = path
+                break
                 
-                # Monkey patch Keras Layer to ignore 'quantization_config' which causes ValueError
-                # in mismatched Keras minor versions when loading the model.
-                import keras
-                original_layer_init = keras.layers.Layer.__init__
-                def patched_layer_init(self, *args, **kwargs):
-                    kwargs.pop('quantization_config', None)
-                    original_layer_init(self, *args, **kwargs)
-                keras.layers.Layer.__init__ = patched_layer_init
+        if target_path:
+            abs_path = os.path.abspath(target_path)
+            logger.info(f"Model file found at: {target_path} (absolute: {abs_path}). Size: {os.path.getsize(target_path)} bytes")
+            
+            # Monkey patch Keras Layer to ignore 'quantization_config' which causes ValueError
+            # in mismatched Keras minor versions when loading the model.
+            import keras
+            original_layer_init = keras.layers.Layer.__init__
+            def patched_layer_init(self, *args, **kwargs):
+                kwargs.pop('quantization_config', None)
+                original_layer_init(self, *args, **kwargs)
+            keras.layers.Layer.__init__ = patched_layer_init
 
-                try:
-                    logger.info(f"Loading model from {self.model_path}...")
-                    self.model = tf.keras.models.load_model(self.model_path, compile=False)
-                    logger.info("Model loaded successfully.")
-                except Exception as e:
-                    logger.error(f"Error loading TF model: {e}", exc_info=True)
-            else:
-                dir_path = os.path.dirname(self.model_path)
-                logger.warning(f"Model file not found at {self.model_path}")
-                if os.path.exists(dir_path):
-                    logger.info(f"Contents of {dir_path}: {os.listdir(dir_path)}")
+            try:
+                logger.info(f"Loading model from {target_path}...")
+                self.model = tf.keras.models.load_model(target_path, compile=False)
+                logger.info("Model loaded successfully.")
+            except Exception as e:
+                logger.error(f"Error loading TF model: {e}", exc_info=True)
+        else:
+            logger.warning(f"Model file not found in any candidate locations: {candidate_paths}")
         self.processor = ImageProcessor()
         
     def predict(self, file_stream, include_gradcam=False, include_shelf_life=False, fruit_type='apple'):

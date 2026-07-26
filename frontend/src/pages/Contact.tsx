@@ -33,8 +33,9 @@ export function Contact() {
             await api.post('/contact', formData);
             setSubmitted(true);
             setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
-        } catch (err: any) {
-            setError(err.response?.data?.error || 'Failed to send message. Please try again later.');
+        } catch (err: unknown) {
+            const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to send message. Please try again later.';
+            setError(message);
         } finally {
             setLoading(false);
         }

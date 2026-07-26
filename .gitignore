@@ -24,3 +24,9 @@ frontend/.env
 # backend/models/trained/
 # models/trained/
 
+# Ignore database files
+*.db
+*.db-shm
+*.db-wal
+instance/
+backend/instance/

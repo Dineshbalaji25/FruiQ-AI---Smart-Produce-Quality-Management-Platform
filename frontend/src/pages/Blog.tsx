@@ -1,7 +1,7 @@
 import React from "react";
 import { Helmet } from "react-helmet";
 import { Link } from "react-router-dom";
-import { Notebook as BookOpen, ArrowRight, Apple, HeartPulse, Search } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 export function Blog() {
     const posts = [

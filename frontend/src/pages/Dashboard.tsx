@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Apple, Activity, PieChart, ShieldAlert, Zap, TrendingUp } from 'lucide-react';
+import { Apple, Activity, ShieldAlert, Zap, TrendingUp } from 'lucide-react';
 import api from '../services/api';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell, Legend } from 'recharts';
 
@@ -62,74 +62,90 @@ export function Dashboard() {
     ];
 
     return (
-        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in duration-500">
-            <div className="flex justify-between items-center">
-                <h2 className="text-3xl font-bold tracking-tight">Real-Time AI Analytics</h2>
+        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in duration-500 pt-20">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div>
+                    <h2 className="text-3xl sm:text-4xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground/90 to-primary">
+                        Real-Time Quality Analytics
+                    </h2>
+                    <p className="text-sm text-muted-foreground mt-1 font-medium">
+                        Live monitoring of produce freshness distributions, safety violations, and model confidence metrics
+                    </p>
+                </div>
             </div>
 
             {/* Overview Stats */}
             <div className="grid md:grid-cols-4 gap-6">
-                <div className="bg-card border rounded-xl p-6 shadow-sm hover:border-primary/50 transition-colors">
+                <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl hover:border-emerald-500/50 transition-all">
                     <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium text-muted-foreground">Total Scans</h3>
-                        <Activity className="w-5 h-5 text-muted-foreground" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Total Inspections</h3>
+                        <div className="p-2 bg-emerald-500/10 rounded-xl">
+                            <Activity className="w-5 h-5 text-emerald-500" />
+                        </div>
                     </div>
-                    <div className="text-3xl font-bold mt-2">{stats.total_predictions.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1 text-primary">Live data stream</p>
-                </div>
-
-                <div className="bg-card border rounded-xl p-6 shadow-sm hover:border-primary/50 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium text-muted-foreground">Theoretical Accuracy</h3>
-                        <Zap className="w-5 h-5 text-yellow-500" />
-                    </div>
-                    <div className="text-3xl font-bold mt-2">{stats.accuracy}%</div>
-                    <p className="text-xs text-muted-foreground mt-1 text-yellow-500">Model Precision</p>
-                </div>
-
-                <div className="bg-card border rounded-xl p-6 shadow-sm hover:border-primary/50 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium text-muted-foreground">Fresh Quality</h3>
-                        <Apple className="w-5 h-5 text-emerald-500" />
-                    </div>
-                    <div className="text-3xl font-bold mt-2">{stats.class_distribution.fresh.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1 text-emerald-500">
-                        {stats.total_predictions > 0
-                            ? Math.round((stats.class_distribution.fresh / stats.total_predictions) * 100)
-                            : 0}% of total
+                    <div className="text-4xl font-black mt-3 text-foreground tracking-tight">{stats.total_predictions.toLocaleString()}</div>
+                    <p className="text-xs font-semibold text-emerald-500 mt-2 flex items-center gap-1">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" /> Live synchronized
                     </p>
                 </div>
 
-                <div className="bg-card border rounded-xl p-6 shadow-sm hover:border-destructive/50 transition-colors bg-gradient-to-br from-card to-destructive/5">
+                <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl hover:border-yellow-500/50 transition-all">
                     <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium text-muted-foreground">Unsafe (Formalin)</h3>
-                        <ShieldAlert className="w-5 h-5 text-destructive" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">System Accuracy</h3>
+                        <div className="p-2 bg-amber-500/10 rounded-xl">
+                            <Zap className="w-5 h-5 text-amber-500" />
+                        </div>
                     </div>
-                    <div className="text-3xl font-bold mt-2 text-destructive">{stats.class_distribution.formalin.toLocaleString()}</div>
-                    <p className="text-xs text-muted-foreground mt-1 text-destructive">Toxic items flagged</p>
+                    <div className="text-4xl font-black mt-3 text-foreground tracking-tight">{stats.accuracy}%</div>
+                    <p className="text-xs font-semibold text-amber-500 mt-2">EfficientNetV2 Backbone</p>
+                </div>
+
+                <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl hover:border-emerald-500/50 transition-all">
+                    <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Fresh Stock Ratio</h3>
+                        <div className="p-2 bg-emerald-500/10 rounded-xl">
+                            <Apple className="w-5 h-5 text-emerald-500" />
+                        </div>
+                    </div>
+                    <div className="text-4xl font-black mt-3 text-foreground tracking-tight">{stats.class_distribution.fresh.toLocaleString()}</div>
+                    <p className="text-xs font-semibold text-emerald-500 mt-2">
+                        {stats.total_predictions > 0
+                            ? Math.round((stats.class_distribution.fresh / stats.total_predictions) * 100)
+                            : 0}% Passed QC
+                    </p>
+                </div>
+
+                <div className="glass-card rounded-3xl p-6 border border-destructive/30 shadow-xl bg-gradient-to-br from-card to-destructive/5 hover:border-destructive/60 transition-all">
+                    <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Formalin Flagged</h3>
+                        <div className="p-2 bg-destructive/10 rounded-xl">
+                            <ShieldAlert className="w-5 h-5 text-destructive" />
+                        </div>
+                    </div>
+                    <div className="text-4xl font-black mt-3 text-destructive tracking-tight">{stats.class_distribution.formalin.toLocaleString()}</div>
+                    <p className="text-xs font-semibold text-destructive mt-2">Harmful Chemical Risks Flagged</p>
                 </div>
             </div>
 
             {/* Custom Dynamic Intelligence Feature */}
-            <div className="bg-gradient-to-r from-primary/10 via-background to-background border rounded-xl p-6 shadow-sm">
-                <div className="flex items-center gap-4">
-                    <div className="bg-primary/20 p-4 rounded-full">
-                        <TrendingUp className="w-8 h-8 text-primary" />
+            <div className="glass-card rounded-3xl p-6 border border-emerald-500/30 shadow-2xl bg-gradient-to-r from-emerald-500/10 via-card to-card">
+                <div className="flex items-center gap-5">
+                    <div className="bg-gradient-to-tr from-emerald-500 to-teal-400 p-4 rounded-2xl shadow-lg shadow-emerald-500/25">
+                        <TrendingUp className="w-8 h-8 text-white" />
                     </div>
                     <div className="flex-1">
-                        <h3 className="text-lg font-bold">Model Confidence Matrix</h3>
-                        <p className="text-sm text-muted-foreground">The AI is highly confident in its current decision boundary across all classes.</p>
-                        <div className="mt-4 bg-muted h-3 rounded-full overflow-hidden relative">
-                            {/* Animated progress bar representing average confidence */}
+                        <h3 className="text-xl font-extrabold text-foreground">AI Neural Network Confidence Calibration</h3>
+                        <p className="text-xs text-muted-foreground mt-0.5 font-medium">Real-time softmax probability score distribution across produce inspection batches.</p>
+                        <div className="mt-4 bg-muted/60 h-3.5 rounded-full overflow-hidden relative border border-border/40">
                             <div
-                                className="absolute top-0 left-0 h-full bg-primary transition-all duration-1000 ease-out"
+                                className="absolute top-0 left-0 h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-1000 ease-out shadow-[0_0_12px_#10b981]"
                                 style={{ width: `${stats.average_confidence * 100}%` }}
                             />
                         </div>
-                        <div className="flex justify-between mt-2 text-xs font-semibold">
-                            <span>0%</span>
-                            <span className="text-primary">{Math.round(stats.average_confidence * 100)}% Average AI Confidence Score</span>
-                            <span>100%</span>
+                        <div className="flex justify-between mt-2 text-xs font-extrabold">
+                            <span className="text-muted-foreground">0% Baseline</span>
+                            <span className="text-emerald-500">{Math.round(stats.average_confidence * 100)}% Mean Model Certainty</span>
+                            <span className="text-muted-foreground">100% Ideal</span>
                         </div>
                     </div>
                 </div>
@@ -137,14 +153,14 @@ export function Dashboard() {
 
             <div className="grid md:grid-cols-2 gap-8">
                 {/* Trend Chart */}
-                <div className="bg-card border rounded-xl p-6 shadow-sm flex flex-col min-h-[400px]">
-                    <h3 className="text-lg font-bold mb-6">Scan Volume Trend (7 Days)</h3>
+                <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl flex flex-col min-h-[420px]">
+                    <h3 className="text-lg font-black text-foreground mb-6">Inspection Scan Volume (7-Day Stream)</h3>
                     <div className="w-full min-h-[320px]">
                         <ResponsiveContainer width="100%" height={320}>
                             <AreaChart data={stats.trend_data}>
                                 <defs>
                                     <linearGradient id="colorScans" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
                                         <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
@@ -152,18 +168,18 @@ export function Dashboard() {
                                 <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
                                 <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
                                 <RechartsTooltip
-                                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
-                                    itemStyle={{ color: 'hsl(var(--foreground))' }}
+                                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '16px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' }}
+                                    itemStyle={{ color: 'hsl(var(--foreground))', fontWeight: 'bold' }}
                                 />
-                                <Area type="monotone" dataKey="scans" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorScans)" />
+                                <Area type="monotone" dataKey="scans" stroke="#10b981" strokeWidth={3.5} fillOpacity={1} fill="url(#colorScans)" />
                             </AreaChart>
                         </ResponsiveContainer>
                     </div>
                 </div>
 
                 {/* Distribution Chart */}
-                <div className="bg-card border rounded-xl p-6 shadow-sm flex flex-col min-h-[400px]">
-                    <h3 className="text-lg font-bold mb-6">Aggregate Quality Distribution</h3>
+                <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl flex flex-col min-h-[420px]">
+                    <h3 className="text-lg font-black text-foreground mb-6">Produce Quality Share</h3>
                     <div className="w-full min-h-[320px]">
                         <ResponsiveContainer width="100%" height={320}>
                             <RechartsPieChart>
@@ -173,7 +189,7 @@ export function Dashboard() {
                                     cy="45%"
                                     innerRadius={75}
                                     outerRadius={105}
-                                    paddingAngle={5}
+                                    paddingAngle={6}
                                     dataKey="value"
                                     stroke="none"
                                 >
@@ -182,7 +198,7 @@ export function Dashboard() {
                                     ))}
                                 </Pie>
                                 <RechartsTooltip
-                                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '8px' }}
+                                    contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', borderRadius: '16px', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)' }}
                                 />
                                 <Legend verticalAlign="bottom" height={36} iconType="circle" />
                             </RechartsPieChart>

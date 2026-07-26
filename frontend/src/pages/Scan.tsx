@@ -26,11 +26,42 @@ const PROTOCOLS: Protocol[] = [
     { id: 'retail', name: 'Local Retail', description: 'Flexible criteria for immediate local sale.', thresholds: { A: 85, B: 70, C: 55 } },
 ];
 
+interface PredictionResult {
+    prediction: {
+        class: string;
+        confidence: number;
+        freshness_score: number;
+        grade: string;
+        estimated_brix?: number;
+        probabilities: Record<string, number>;
+    };
+    safety: {
+        formalin_detected: boolean;
+        confidence: number;
+        safe_for_consumption: boolean;
+    };
+    metadata: {
+        fruit_type: string;
+        prediction_id: string;
+        timestamp: string;
+        model_version: string;
+    };
+    shelf_life?: {
+        estimated_days: number;
+        optimal_consumption_date: string;
+        storage_recommendation: string;
+    };
+    visualization?: {
+        gradcam_url?: string | null;
+        heatmap_overlay?: string;
+    };
+}
+
 export function Scan() {
     const [file, setFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
-    const [result, setResult] = useState<any>(null);
+    const [result, setResult] = useState<PredictionResult | null>(null);
     const [error, setError] = useState('');
     const [cameraOpen, setCameraOpen] = useState(false);
     const [selectedProtocol, setSelectedProtocol] = useState<Protocol>(PROTOCOLS[0]);
@@ -85,12 +116,13 @@ export function Scan() {
                 console.error('Non-JSON response:', text);
                 throw new Error(`Server returned non-JSON response (${response.status}). The backend might be down or misconfigured.`);
             }
-        } catch (err: any) {
-            setError(err.message || 'Failed to scan the fruit.');
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Failed to scan the fruit.';
+            setError(message);
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [fruitType, includeGradcam]);
 
     const handleUpload = () => {
         if (file) runPrediction(file);
@@ -175,7 +207,7 @@ export function Scan() {
             headStyles: { fillColor: [34, 197, 94] }
         });
 
-        const finalY = (doc as any).lastAutoTable.finalY || 220;
+        const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY || 220;
         doc.setTextColor(50, 50, 50);
         doc.setFont('helvetica', 'bold');
         doc.text('AI Intelligence Insight:', 15, finalY + 15);
@@ -194,51 +226,58 @@ export function Scan() {
     };
 
     return (
-        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in zoom-in duration-300">
-            <div className="flex justify-between items-center">
-                <h2 className="text-3xl font-bold tracking-tight">AI Quality Inspection</h2>
+        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in duration-500 pt-20">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div>
+                    <h2 className="text-3xl sm:text-4xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground/90 to-primary">
+                        AI Quality Inspection
+                    </h2>
+                    <p className="text-sm text-muted-foreground mt-1 font-medium">
+                        Instant produce inspection powered by EfficientNetV2 neural networks
+                    </p>
+                </div>
                 <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => window.print()} className="hidden md:flex">
-                        <FileText className="w-4 h-4 mr-2" />
-                        Quick Report
+                    <Button variant="outline" size="sm" onClick={() => window.print()} className="hidden md:flex rounded-xl font-bold border-border/80">
+                        <FileText className="w-4 h-4 mr-2 text-primary" />
+                        Print QC Summary
                     </Button>
                 </div>
             </div>
 
             <div className="grid md:grid-cols-2 gap-8">
                 <div className="flex flex-col space-y-6">
-                    <div className="bg-card border rounded-xl p-6 space-y-4">
-                        <h3 className="font-bold flex items-center gap-2">
-                            <Settings className="w-4 h-4" />
-                            Inspection Protocol
+                    <div className="glass-card rounded-3xl p-6 space-y-5 border border-border/80 shadow-xl">
+                        <h3 className="font-bold text-lg flex items-center gap-2 text-foreground">
+                            <Settings className="w-5 h-5 text-emerald-500" />
+                            Inspection Parameters
                         </h3>
 
                         <div className="grid gap-4">
                             <div>
-                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-2">Quality Standard</label>
-                                <div className="grid grid-cols-1 gap-2">
+                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-2">Quality Threshold Standard</label>
+                                <div className="grid grid-cols-1 gap-2.5">
                                     {PROTOCOLS.map((p) => (
                                         <button
                                             key={p.id}
                                             onClick={() => setSelectedProtocol(p)}
-                                            className={`text-left p-3 rounded-lg border transition-all ${selectedProtocol.id === p.id
-                                                ? 'bg-primary/10 border-primary ring-1 ring-primary'
-                                                : 'bg-muted/50 border-transparent hover:bg-muted'
+                                            className={`text-left p-3.5 rounded-2xl border transition-all ${selectedProtocol.id === p.id
+                                                ? 'bg-emerald-500/10 border-emerald-500/80 ring-2 ring-emerald-500/30 shadow-md'
+                                                : 'bg-muted/40 border-transparent hover:bg-muted/70'
                                                 }`}
                                         >
-                                            <p className="font-bold text-sm">{p.name}</p>
-                                            <p className="text-xs text-muted-foreground">{p.description}</p>
+                                            <p className="font-bold text-sm text-foreground">{p.name}</p>
+                                            <p className="text-xs text-muted-foreground mt-0.5">{p.description}</p>
                                         </button>
                                     ))}
                                 </div>
                             </div>
 
                             <div>
-                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">Batch / Supplier ID</label>
+                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Batch / Supplier Reference</label>
                                 <input
                                     type="text"
-                                    placeholder="Enter batch number or supplier..."
-                                    className="w-full bg-muted/50 border-none rounded-lg px-4 py-2 text-sm focus:ring-2 ring-primary/50"
+                                    placeholder="Enter batch number or supplier name..."
+                                    className="w-full bg-muted/50 border border-border/60 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                                     value={supplier}
                                     onChange={(e) => setSupplier(e.target.value)}
                                 />
@@ -246,9 +285,9 @@ export function Scan() {
 
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">Fruit Variety</label>
+                                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Fruit Variety</label>
                                     <select
-                                        className="w-full bg-muted/50 border-none rounded-lg px-4 py-2 text-sm focus:ring-2 ring-primary/50"
+                                        className="w-full bg-muted/50 border border-border/60 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 capitalize font-medium"
                                         value={fruitType}
                                         onChange={(e) => setFruitType(e.target.value)}
                                     >
@@ -260,17 +299,17 @@ export function Scan() {
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">XAI Analysis</label>
-                                    <div className="flex items-center h-[38px]">
-                                        <label className="relative inline-flex items-center cursor-pointer">
+                                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">XAI Heatmap (Grad-CAM)</label>
+                                    <div className="flex items-center h-[42px] px-3 bg-muted/50 rounded-xl border border-border/60">
+                                        <label className="relative inline-flex items-center cursor-pointer w-full justify-between">
+                                            <span className="text-xs font-semibold text-foreground">Explainable AI</span>
                                             <input
                                                 type="checkbox"
                                                 className="sr-only peer"
                                                 checked={includeGradcam}
                                                 onChange={(e) => setIncludeGradcam(e.target.checked)}
                                             />
-                                            <div className="w-11 h-6 bg-muted rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                                            <span className="ms-3 text-xs font-medium text-muted-foreground">Heatmap</span>
+                                            <div className="w-9 h-5 bg-muted-foreground/30 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[90px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
                                         </label>
                                     </div>
                                 </div>
@@ -278,38 +317,42 @@ export function Scan() {
                         </div>
                     </div>
 
-                    <div className="flex gap-2">
+                    <div className="flex gap-3">
                         <Button
-                            className="flex-1 h-12 text-md"
-                            variant="secondary"
+                            className="flex-1 h-13 text-md font-bold rounded-2xl bg-gradient-to-r from-teal-500 to-emerald-500 text-white shadow-lg shadow-teal-500/20"
                             onClick={() => setCameraOpen(true)}
                         >
                             <CameraIcon className="w-5 h-5 mr-2" />
-                            Live Scan
+                            Live Camera Scan
                         </Button>
-                        <label className="flex-1 h-12 bg-card border hover:border-primary/50 text-foreground flex items-center justify-center rounded-md cursor-pointer transition-colors text-md font-medium">
-                            <UploadCloud className="w-5 h-5 mr-2" />
-                            Gallery
+                        <label className="flex-1 h-13 glass-card border border-border/80 hover:border-emerald-500/50 text-foreground flex items-center justify-center rounded-2xl cursor-pointer transition-all text-md font-bold shadow-md hover:shadow-lg">
+                            <UploadCloud className="w-5 h-5 mr-2 text-emerald-500" />
+                            Upload Image
                             <input type="file" className="hidden" accept="image/*" onChange={handleFileChange} />
                         </label>
                     </div>
 
-                    <div className="border-2 border-dashed border-border rounded-xl p-8 bg-card flex flex-col items-center justify-center min-h-[300px] hover:border-primary/50 transition-colors">
+                    <div className="border-2 border-dashed border-border/80 rounded-3xl p-6 glass-card flex flex-col items-center justify-center min-h-[280px] hover:border-emerald-500/50 transition-all relative overflow-hidden">
                         {!previewUrl ? (
-                            <div className="flex flex-col items-center text-center">
-                                <Apple className="w-16 h-16 text-primary/20 mb-4" />
-                                <span className="text-lg font-medium">Ready for Scan</span>
-                                <span className="text-sm text-muted-foreground mt-1 px-4">
-                                    Capture or upload to start automated QC
+                            <div className="flex flex-col items-center text-center space-y-3">
+                                <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20">
+                                    <Apple className="w-12 h-12 text-emerald-500 animate-float" />
+                                </div>
+                                <span className="text-lg font-bold text-foreground">Ready for AI Inspection</span>
+                                <span className="text-xs text-muted-foreground max-w-xs leading-relaxed font-medium">
+                                    Capture via camera or drag & drop fruit photos for instant freshness analysis
                                 </span>
                             </div>
                         ) : (
-                            <div className="relative w-full h-full flex items-center justify-center">
-                                <img src={previewUrl} alt="Preview" className="max-h-[350px] rounded-md object-contain" />
+                            <div className="relative w-full h-full flex items-center justify-center group">
+                                <img src={previewUrl} alt="Preview" className="max-h-[300px] rounded-2xl object-contain shadow-xl" />
+                                {loading && (
+                                    <div className="absolute inset-x-0 h-1 bg-emerald-400 shadow-[0_0_20px_#10b981] animate-scan-laser" />
+                                )}
                                 <Button
                                     variant="secondary"
                                     size="icon"
-                                    className="absolute top-2 right-2 rounded-full shadow-md bg-background/80 hover:bg-background"
+                                    className="absolute top-2 right-2 rounded-full shadow-lg bg-background/80 backdrop-blur-md hover:bg-background"
                                     onClick={() => {
                                         setFile(null);
                                         setPreviewUrl(null);
@@ -317,19 +360,19 @@ export function Scan() {
                                         setError('');
                                     }}
                                 >
-                                    <RefreshCw className="w-4 h-4" />
+                                    <RefreshCw className="w-4 h-4 text-foreground" />
                                 </Button>
                             </div>
                         )}
                     </div>
 
                     <Button
-                        className="w-full text-lg h-14 font-bold shadow-lg shadow-primary/10"
+                        className="w-full text-lg h-14 font-extrabold rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white shadow-xl shadow-emerald-500/25 transition-all"
                         disabled={!file || loading}
                         onClick={handleUpload}
                     >
                         {loading ? <RefreshCw className="w-5 h-5 animate-spin mr-2" /> : null}
-                        {loading ? 'AI Models Running...' : 'Automated Quality Inspection'}
+                        {loading ? 'Running Neural Networks...' : 'Automated Quality Inspection'}
                     </Button>
 
                     {error && (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Leaf, Cpu, ShieldCheck, Zap, Github } from 'lucide-react';
+import { Leaf, Cpu, ShieldCheck, Zap } from 'lucide-react';
 
 export function About() {
     return (

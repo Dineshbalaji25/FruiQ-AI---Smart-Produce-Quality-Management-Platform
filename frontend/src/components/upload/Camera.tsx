@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
-import { Camera as CameraIcon, X, Zap, Info, CheckCircle2 } from 'lucide-react';
+import { X, Zap, Info, CheckCircle2 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { cn } from '../../utils/helpers';
 
@@ -11,39 +11,51 @@ interface CameraProps {
 export function Camera({ onCapture, onClose }: CameraProps) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [stream, setStream] = useState<MediaStream | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [showInstructions, setShowInstructions] = useState(true);
 
-    const startCamera = async () => {
-        try {
-            const mediaStream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: 'environment' },
-                audio: false
-            });
-            setStream(mediaStream);
+    const startCameraStream = useCallback(() => {
+        setError(null);
+        navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' },
+            audio: false
+        }).then(mediaStream => {
             if (videoRef.current) {
                 videoRef.current.srcObject = mediaStream;
-                // Wait for the stream to actually start rendering frames
-                await new Promise<void>((resolve) => {
-                    if (videoRef.current) {
-                        videoRef.current.onloadeddata = () => resolve();
-                    } else {
-                        resolve();
-                    }
-                });
             }
-        } catch (err) {
+        }).catch(err => {
             setError('Unable to access camera. Please ensure permissions are granted.');
             console.error(err);
-        }
-    };
+        });
+    }, []);
 
     useEffect(() => {
-        startCamera();
+        let isMounted = true;
+        let localStream: MediaStream | null = null;
+
+        navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' },
+            audio: false
+        }).then(mediaStream => {
+            if (!isMounted) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            } else {
+                localStream = mediaStream;
+                if (videoRef.current) {
+                    videoRef.current.srcObject = mediaStream;
+                }
+            }
+        }).catch(err => {
+            if (isMounted) {
+                setError('Unable to access camera. Please ensure permissions are granted.');
+                console.error(err);
+            }
+        });
+
         return () => {
-            if (stream) {
-                stream.getTracks().forEach(track => track.stop());
+            isMounted = false;
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
             }
         };
     }, []);
@@ -101,7 +113,7 @@ export function Camera({ onCapture, onClose }: CameraProps) {
                     {error ? (
                         <div className="text-white text-center p-6">
                             <p className="mb-4">{error}</p>
-                            <Button variant="outline" onClick={startCamera}>Try Again</Button>
+                            <Button variant="outline" onClick={startCameraStream}>Try Again</Button>
                         </div>
                     ) : (
                         <video
