@@ -5,7 +5,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsToolti
 
 interface DashboardStats {
     total_predictions: number;
-    accuracy: number;
+    accuracy: number | null;
+    accuracy_verified?: boolean;
     average_confidence: number;
     class_distribution: {
         fresh: number;
@@ -96,8 +97,12 @@ export function Dashboard() {
                             <Zap className="w-5 h-5 text-amber-500" />
                         </div>
                     </div>
-                    <div className="text-4xl font-black mt-3 text-foreground tracking-tight">{stats.accuracy}%</div>
-                    <p className="text-xs font-semibold text-amber-500 mt-2">EfficientNetV2 Backbone</p>
+                    <div className="text-4xl font-black mt-3 text-foreground tracking-tight">
+                        {stats.accuracy !== null && stats.accuracy !== undefined ? `${stats.accuracy}%` : 'N/A'}
+                    </div>
+                    <p className="text-xs font-semibold text-amber-500 mt-2">
+                        {stats.accuracy_verified ? 'Evaluated Test Accuracy' : 'EfficientNetV2 (Pending Eval)'}
+                    </p>
                 </div>
 
                 <div className="glass-card rounded-3xl p-6 border border-border/80 shadow-xl hover:border-emerald-500/50 transition-all">

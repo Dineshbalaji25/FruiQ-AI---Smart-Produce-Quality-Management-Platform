@@ -11,8 +11,15 @@ const API_BASE = import.meta.env.VITE_API_URL || '';
 
 interface BatchResult {
     filename: string;
+    is_produce?: boolean;
+    message?: string;
+    object_detection?: {
+        detected_object?: string | null;
+        confidence?: number | null;
+    };
     prediction?: {
         class: string;
+        detected_object?: string;
         confidence: number;
         freshness_score: number;
         grade: string;
@@ -43,6 +50,7 @@ export function BatchProcess() {
     const [cameraOpen, setCameraOpen] = useState(false);
     const [selectedProtocol, setSelectedProtocol] = useState(PROTOCOLS[0]);
     const [supplier, setSupplier] = useState('');
+    const [fruitType, setFruitType] = useState('apple');
 
     const calculateInhouseGrade = (score: number) => {
         if (score >= selectedProtocol.thresholds.A) return 'A';
@@ -53,14 +61,24 @@ export function BatchProcess() {
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files.length > 0) {
-            setFiles(Array.from(e.target.files));
+            const selected = Array.from(e.target.files);
+            if (selected.length > 50) {
+                setError('Maximum 50 images allowed per batch. Please select up to 50 files.');
+                setFiles(selected.slice(0, 50));
+            } else {
+                setFiles(selected);
+                setError('');
+            }
             setResults(null);
-            setError('');
         }
     };
 
     const runBatchPrediction = useCallback(async (targetFiles: File[]) => {
         if (targetFiles.length === 0) return;
+        if (targetFiles.length > 50) {
+            setError('Batch cannot exceed 50 images.');
+            return;
+        }
 
         setLoading(true);
         setError('');
@@ -69,6 +87,7 @@ export function BatchProcess() {
         targetFiles.forEach((file) => formData.append('images', file));
         formData.append('include_shelf_life', 'true');
         formData.append('include_gradcam', 'false');
+        formData.append('fruit_type', fruitType);
 
         try {
             const response = await fetch(`${API_BASE}/api/v1/predict/batch`, {
@@ -89,7 +108,7 @@ export function BatchProcess() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [fruitType]);
 
     const handleUpload = () => {
         runBatchPrediction(files);
@@ -105,21 +124,25 @@ export function BatchProcess() {
     const getGeneralAssessment = () => {
         if (!results) return null;
 
-        const validResults = results.filter(r => !r.error && r.prediction);
-        if (validResults.length === 0) return null;
+        const produceResults = results.filter(r => !r.error && r.prediction && r.is_produce !== false);
+        const nonProduceCount = results.filter(r => !r.error && r.is_produce === false).length;
+        if (produceResults.length === 0 && nonProduceCount === 0) return null;
 
-        const total = validResults.length;
-        const fresh = validResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'A').length;
-        const rejected = validResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'Reject' || r.safety?.formalin_detected).length;
-        const formalin = validResults.filter(r => r.safety?.formalin_detected).length;
+        const total = produceResults.length;
+        const fresh = produceResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'A').length;
+        const rejected = produceResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'Reject' || r.safety?.formalin_detected).length;
+        const formalin = produceResults.filter(r => r.safety?.formalin_detected).length;
 
-        const avgScore = validResults.reduce((acc, curr) => acc + (curr.prediction?.freshness_score || 0), 0) / total;
+        const avgScore = total > 0
+            ? produceResults.reduce((acc, curr) => acc + (curr.prediction?.freshness_score || 0), 0) / total
+            : 0;
 
         return {
             total,
             fresh,
             rejected,
             formalin,
+            nonProduceCount,
             avgScore: Math.round(avgScore)
         };
     };
@@ -172,10 +195,12 @@ export function BatchProcess() {
             head: [['Sample ID', 'Classification', 'Score', 'Status', 'In-house Grade']],
             body: results.map(res => [
                 res.filename,
-                res.safety?.formalin_detected ? 'Formalin' : (res.prediction?.class || 'N/A'),
-                `${res.prediction?.freshness_score || 0}%`,
-                res.safety?.formalin_detected ? 'FAIL (Safety)' : 'PASS',
-                calculateInhouseGrade(res.prediction?.freshness_score || 0)
+                res.is_produce === false
+                    ? `Not Produce (${res.object_detection?.detected_object || 'Object'})`
+                    : (res.safety?.formalin_detected ? 'Formalin' : (res.prediction?.class || 'N/A')),
+                res.is_produce === false ? '-' : `${res.prediction?.freshness_score || 0}%`,
+                res.is_produce === false ? 'SKIPPED' : (res.safety?.formalin_detected ? 'FAIL (Safety)' : 'PASS'),
+                res.is_produce === false ? 'N/A' : calculateInhouseGrade(res.prediction?.freshness_score || 0)
             ]),
             theme: 'striped',
             headStyles: { fillColor: [50, 50, 50] }
@@ -265,6 +290,26 @@ export function BatchProcess() {
                                     {PROTOCOLS.map(p => (
                                         <option key={p.id} value={p.id}>{p.name}</option>
                                     ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">Fruit Variety</label>
+                                <select
+                                    className="w-full bg-muted border-none rounded-lg px-3 py-2 text-sm capitalize"
+                                    value={fruitType}
+                                    onChange={(e) => setFruitType(e.target.value)}
+                                >
+                                    <option value="apple">Apple</option>
+                                    <option value="avocado">Avocado</option>
+                                    <option value="banana">Banana</option>
+                                    <option value="grape">Grape</option>
+                                    <option value="mango">Mango</option>
+                                    <option value="orange">Orange</option>
+                                    <option value="pineapple">Pineapple</option>
+                                    <option value="strawberry">Strawberry</option>
+                                    <option value="tomato">Tomato</option>
+                                    <option value="watermelon">Watermelon</option>
+                                    <option value="other">Other Fruit / Veg</option>
                                 </select>
                             </div>
                             <div>
@@ -393,19 +438,43 @@ export function BatchProcess() {
                                         {results?.map((res, i) => (
                                             <tr key={i}>
                                                 <td className="px-4 py-3 font-mono truncate max-w-[150px]">{res.filename}</td>
-                                                <td className="px-4 py-3">
-                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${res.safety?.formalin_detected ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
-                                                        }`}>
-                                                        {res.safety?.formalin_detected ? 'Contaminated' : (res.prediction?.class || 'N/A')}
-                                                    </span>
-                                                </td>
-                                                <td className="px-4 py-3 text-center font-bold">
-                                                    {res.prediction?.freshness_score}%
-                                                </td>
-                                                <td className={`px-4 py-3 text-right font-black ${calculateInhouseGrade(res.prediction?.freshness_score || 0) === 'A' ? 'text-primary' : 'text-orange-500'
-                                                    }`}>
-                                                    {calculateInhouseGrade(res.prediction?.freshness_score || 0)}
-                                                </td>
+                                                {res.error ? (
+                                                    <>
+                                                        <td className="px-4 py-3">
+                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-destructive/10 text-destructive">
+                                                                Error
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center text-muted-foreground">-</td>
+                                                        <td className="px-4 py-3 text-right text-destructive text-[11px]">{res.error}</td>
+                                                    </>
+                                                ) : res.is_produce === false ? (
+                                                    <>
+                                                        <td className="px-4 py-3">
+                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                                                                Not Produce ({res.object_detection?.detected_object || 'Object'})
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center text-muted-foreground">-</td>
+                                                        <td className="px-4 py-3 text-right font-bold text-amber-600 dark:text-amber-400">N/A</td>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <td className="px-4 py-3">
+                                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${res.safety?.formalin_detected ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
+                                                                }`}>
+                                                                {res.safety?.formalin_detected ? 'Contaminated' : (res.prediction?.class || 'N/A')}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center font-bold">
+                                                            {res.prediction?.freshness_score}%
+                                                        </td>
+                                                        <td className={`px-4 py-3 text-right font-black ${calculateInhouseGrade(res.prediction?.freshness_score || 0) === 'A' ? 'text-primary' : 'text-orange-500'
+                                                            }`}>
+                                                            {calculateInhouseGrade(res.prediction?.freshness_score || 0)}
+                                                        </td>
+                                                    </>
+                                                )}
                                             </tr>
                                         ))}
                                     </tbody>

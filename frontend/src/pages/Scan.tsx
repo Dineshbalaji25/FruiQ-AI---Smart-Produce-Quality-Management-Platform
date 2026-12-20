@@ -26,13 +26,29 @@ const PROTOCOLS: Protocol[] = [
     { id: 'retail', name: 'Local Retail', description: 'Flexible criteria for immediate local sale.', thresholds: { A: 85, B: 70, C: 55 } },
 ];
 
+interface ObjectCandidate {
+    label: string;
+    raw_label: string;
+    confidence: number;
+}
+
 interface PredictionResult {
+    is_produce?: boolean;
+    message?: string;
+    object_detection?: {
+        detected_object?: string | null;
+        confidence?: number | null;
+        matched_produce?: string | null;
+        top_objects?: ObjectCandidate[];
+    };
     prediction: {
         class: string;
+        detected_object?: string;
         confidence: number;
         freshness_score: number;
         grade: string;
         estimated_brix?: number;
+        is_uncertain?: boolean;
         probabilities: Record<string, number>;
     };
     safety: {
@@ -136,7 +152,7 @@ export function Scan() {
     }, [runPrediction]);
 
     const generatePDF = async () => {
-        if (!result) return;
+        if (!result || result.is_produce === false) return;
 
         const doc = new jsPDF();
         const timestamp = new Date().toLocaleString();
@@ -201,7 +217,7 @@ export function Scan() {
                 ['Freshness Score', `${selectedProtocol.thresholds.A}% (Min for A)`, `${result.prediction.freshness_score}%`, result.prediction.freshness_score >= selectedProtocol.thresholds.A ? 'PASS' : 'WARNING'],
                 ['Safety Treatment', 'Negative', result.safety.formalin_detected ? 'POSITIVE' : 'NEGATIVE', result.safety.formalin_detected ? 'FAIL' : 'PASS'],
                 ['Estimated Shelf Life', '-', `${result.shelf_life?.estimated_days || 0} Days`, '-'],
-                ['AI Confidence', '> 80%', `${(result.prediction.confidence * 100).toFixed(1)}%`, result.prediction.confidence > 0.8 ? 'OPTIMAL' : 'MARCHINAL']
+                ['AI Confidence', '> 80%', `${(result.prediction.confidence * 100).toFixed(1)}%`, result.prediction.confidence > 0.8 ? 'OPTIMAL' : 'MARGINAL']
             ],
             theme: 'striped',
             headStyles: { fillColor: [34, 197, 94] }
@@ -292,24 +308,33 @@ export function Scan() {
                                         onChange={(e) => setFruitType(e.target.value)}
                                     >
                                         <option value="apple">Apple</option>
+                                        <option value="avocado">Avocado</option>
                                         <option value="banana">Banana</option>
                                         <option value="grape">Grape</option>
                                         <option value="mango">Mango</option>
                                         <option value="orange">Orange</option>
+                                        <option value="pineapple">Pineapple</option>
+                                        <option value="strawberry">Strawberry</option>
+                                        <option value="tomato">Tomato</option>
+                                        <option value="watermelon">Watermelon</option>
+                                        <option value="other">Other Fruit / Veg</option>
                                     </select>
                                 </div>
                                 <div>
                                     <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">XAI Heatmap (Grad-CAM)</label>
                                     <div className="flex items-center h-[42px] px-3 bg-muted/50 rounded-xl border border-border/60">
-                                        <label className="relative inline-flex items-center cursor-pointer w-full justify-between">
+                                        <label className="flex items-center cursor-pointer w-full justify-between">
                                             <span className="text-xs font-semibold text-foreground">Explainable AI</span>
-                                            <input
-                                                type="checkbox"
-                                                className="sr-only peer"
-                                                checked={includeGradcam}
-                                                onChange={(e) => setIncludeGradcam(e.target.checked)}
-                                            />
-                                            <div className="w-9 h-5 bg-muted-foreground/30 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[90px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                                            <span className="relative inline-flex items-center">
+                                                <input
+                                                    type="checkbox"
+                                                    className="sr-only peer"
+                                                    checked={includeGradcam}
+                                                    onChange={(e) => setIncludeGradcam(e.target.checked)}
+                                                />
+                                                <span className="w-9 h-5 bg-muted-foreground/30 rounded-full peer peer-checked:bg-emerald-500 transition-colors" />
+                                                <span className="absolute left-0.5 top-0.5 bg-white border border-gray-300 rounded-full h-4 w-4 transition-transform peer-checked:translate-x-4" />
+                                            </span>
                                         </label>
                                     </div>
                                 </div>
@@ -393,6 +418,50 @@ export function Scan() {
                             <RefreshCw className="w-10 h-10 text-primary animate-spin mb-4" />
                             <p className="animate-pulse font-medium text-lg">Running Neural Networks...</p>
                         </div>
+                    ) : result && result.is_produce === false ? (
+                        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 h-full flex flex-col space-y-6">
+                            <div className="flex items-start gap-4 border-b pb-6">
+                                <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500 shrink-0">
+                                    <AlertTriangle className="w-8 h-8" />
+                                </div>
+                                <div>
+                                    <span className="text-xs font-bold uppercase tracking-widest px-2 py-0.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded">
+                                        Not a Fruit or Vegetable
+                                    </span>
+                                    <h3 className="text-2xl font-bold mt-2">
+                                        Detected: {result.object_detection?.detected_object || result.prediction.detected_object || 'Non-Produce Object'}
+                                    </h3>
+                                    <p className="text-sm text-muted-foreground mt-1">
+                                        {result.message || 'This image does not appear to be a fruit or vegetable.'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {result.object_detection?.top_objects && result.object_detection.top_objects.length > 0 && (
+                                <div className="space-y-3">
+                                    <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Top Recognized Objects</h4>
+                                    <div className="space-y-2">
+                                        {result.object_detection.top_objects.slice(0, 3).map((obj, idx) => (
+                                            <div key={idx} className="flex items-center justify-between bg-muted/50 px-4 py-2.5 rounded-xl border border-border text-sm">
+                                                <span className="font-semibold">{obj.label}</span>
+                                                <span className="font-mono text-xs text-muted-foreground">{(obj.confidence * 100).toFixed(1)}%</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="bg-muted/30 border rounded-xl p-4 text-xs text-muted-foreground leading-relaxed">
+                                Produce quality grading, freshness scoring, Brix estimation, and formalin checks are only performed on fruits and vegetables. Please upload a clear produce image.
+                            </div>
+
+                            <div className="flex gap-2 mt-auto">
+                                <Button className="flex-1" variant="outline" size="sm" onClick={() => setResult(null)}>
+                                    <RefreshCw className="w-4 h-4 mr-2" />
+                                    Scan Another Image
+                                </Button>
+                            </div>
+                        </motion.div>
                     ) : result ? (
                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 h-full flex flex-col space-y-6">
                             <div className="flex items-start justify-between border-b pb-6">
@@ -443,6 +512,11 @@ export function Scan() {
 
                             <div className="space-y-4">
                                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Composition & Safety</h4>
+                                {result.prediction.is_uncertain && (
+                                    <div className="bg-amber-500/10 border-l-4 border-amber-500 p-3 rounded text-amber-600 dark:text-amber-400 text-xs font-medium">
+                                        Low model confidence ({(result.prediction.confidence * 100).toFixed(1)}%). Retake photo in brighter, centered lighting for higher certainty.
+                                    </div>
+                                )}
                                 {result.safety.formalin_detected ? (
                                     <div className="bg-destructive/10 border-l-4 border-destructive p-4 rounded flex gap-3 text-destructive">
                                         <AlertTriangle className="w-6 h-6 shrink-0" />

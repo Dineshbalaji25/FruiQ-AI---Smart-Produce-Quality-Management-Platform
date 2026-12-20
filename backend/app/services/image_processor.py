@@ -1,6 +1,6 @@
-from PIL import Image
+from PIL import Image, ImageOps
 import numpy as np
-import io
+
 
 class ImageProcessor:
     def __init__(self, target_size=(224, 224)):
@@ -8,36 +8,32 @@ class ImageProcessor:
 
     def preprocess_image(self, file_stream):
         """
-        Reads a file stream, converts to RGB, resizes, and normalizes it
-        for the EfficientNetV2 model.
+        Reads a file stream, applies EXIF orientation correction, converts to RGB,
+        resizes with bilinear interpolation, and returns float32 array in [0, 255]
+        with shape (1, H, W, 3).
         """
-        # Open image from stream
+        file_stream.seek(0)
         image = Image.open(file_stream)
-        
-        # Convert to RGB (handles PNG with alpha, etc.)
-        if image.mode != 'RGB':
-            image = image.convert('RGB')
-            
-        # Resize image
-        image = image.resize(self.target_size)
-        
-        # Convert to numpy array and ensure float32 range [0, 255]
-        # EfficientNetV2 handles internal rescaling but expects specific distribution
-        img_array = np.array(image).astype(np.float32)
-        
-        img_array = np.expand_dims(img_array, axis=0)
-        return img_array
+        image = ImageOps.exif_transpose(image)
+
+        if image.mode != "RGB":
+            image = image.convert("RGB")
+
+        resampling = getattr(Image, "Resampling", Image).BILINEAR
+        image = image.resize(self.target_size, resample=resampling)
+
+        img_array = np.asarray(image, dtype=np.float32)
+        return np.expand_dims(img_array, axis=0)
 
     def validate_image(self, file_stream):
         """
-        Check if valid image according to properties without corrupting the stream.
+        Checks if the stream contains a valid image without corrupting stream position.
         """
         try:
             file_stream.seek(0)
             image = Image.open(file_stream)
             image.verify()
-            file_stream.seek(0) # Reset after verify
+            file_stream.seek(0)
             return True
         except Exception:
             return False
-

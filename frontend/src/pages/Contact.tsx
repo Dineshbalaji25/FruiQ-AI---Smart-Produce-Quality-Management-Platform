@@ -30,7 +30,7 @@ export function Contact() {
         setError('');
 
         try {
-            await api.post('/contact', formData);
+            await api.post('/api/v1/contact', formData);
             setSubmitted(true);
             setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
         } catch (err: unknown) {

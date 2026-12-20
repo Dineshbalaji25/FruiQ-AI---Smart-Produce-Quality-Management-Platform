@@ -77,7 +77,7 @@ export function Blog() {
                 <p className="text-muted-foreground mb-8 max-w-xl mx-auto">
                     Our AI model is ready to scan your produce. No app download required - works right in your browser.
                 </p>
-                <div className="flex flex-col sm:row gap-4 justify-center items-center">
+                <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
                     <Link to="/scan" className="px-10 py-5 bg-primary text-primary-foreground font-black rounded-2xl hover:scale-105 transition-transform shadow-xl">
                         Launch AI Scanner
                     </Link>
