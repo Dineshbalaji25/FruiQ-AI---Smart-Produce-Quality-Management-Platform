@@ -11,4 +11,4 @@ RUN python -m venv venv/receipt \
     && venv/receipt/bin/python scripts/receipt_worker.py --setup
 COPY . .
 EXPOSE 5000
-CMD ["gunicorn", "--preload", "-w", "4", "--timeout", "120", "-b", "0.0.0.0:5000", "wsgi:app"]
+CMD ["gunicorn", "-w", "1", "--threads", "4", "--timeout", "120", "-b", "0.0.0.0:5000", "wsgi:app"]

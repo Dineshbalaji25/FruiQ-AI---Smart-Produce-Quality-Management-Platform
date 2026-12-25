@@ -59,5 +59,5 @@ RUN chown -R user:user /app
 
 USER user
 
-# Start Gunicorn on port 7860
-CMD ["gunicorn", "--preload", "-w", "2", "-b", "0.0.0.0:7860", "--timeout", "120", "wsgi:app"]
+# Start Gunicorn on port 7860 (no --preload: TensorFlow thread pools deadlock across fork())
+CMD ["gunicorn", "-w", "1", "--threads", "4", "-b", "0.0.0.0:7860", "--timeout", "120", "wsgi:app"]
