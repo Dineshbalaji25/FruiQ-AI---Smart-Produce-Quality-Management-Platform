@@ -15,7 +15,7 @@ export function FruitFreshnessChecker() {
     };
 
     return (
-        <div className="max-w-4xl mx-auto px-4 py-12">
+        <div className="wrap content-page max-w-4xl">
             <Helmet>
                 <title>Fruit Freshness Checker Online | FruiQ AI</title>
                 <meta

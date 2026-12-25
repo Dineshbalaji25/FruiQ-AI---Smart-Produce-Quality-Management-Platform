@@ -10,7 +10,7 @@ MAX_REFRESH_GRACE_SECONDS = 7 * 24 * 60 * 60  # 7 days max after token expiry
 
 
 def create_jwt_token(user_id, email, expires_in_minutes=120):
-    secret = current_app.config.get('JWT_SECRET_KEY', 'jwt-secret-key-for-fruiq')
+    secret = current_app.config['JWT_SECRET_KEY']
     now = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         "sub": user_id,
@@ -89,7 +89,7 @@ def refresh():
     if not token:
         return jsonify({"error": "Token is required for refresh"}), 400
 
-    secret = current_app.config.get('JWT_SECRET_KEY', 'jwt-secret-key-for-fruiq')
+    secret = current_app.config['JWT_SECRET_KEY']
     try:
         payload = jwt.decode(token, secret, algorithms=["HS256"], options={"verify_exp": False})
         exp = payload.get('exp')

@@ -29,7 +29,7 @@ export function Blog() {
     ];
 
     return (
-        <div className="max-w-6xl mx-auto px-4 py-12">
+        <div className="wrap content-page">
             <Helmet>
                 <title>Blog - Fruit Quality & Food Safety | FruiQ AI</title>
                 <meta name="description" content="Learn about AI-based fruit freshness detection, food safety in India, and how to spot rotten produce using the latest technology." />
@@ -44,7 +44,7 @@ export function Blog() {
 
             <div className="grid md:grid-cols-3 gap-8">
                 {posts.map((post, idx) => (
-                    <div key={idx} className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all flex flex-col group">
+                    <div key={idx} className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm hover:shadow-sm transition-all flex flex-col group">
                         <div className="p-8 flex-1">
                             <div className="flex items-center justify-between mb-4">
                                 <span className="px-3 py-1 bg-primary/10 text-primary text-xs font-bold rounded-full uppercase tracking-wider">
@@ -72,7 +72,7 @@ export function Blog() {
                 ))}
             </div>
 
-            <section className="mt-24 p-12 bg-primary/5 border border-primary/20 rounded-3xl text-center">
+            <section className="mt-12 px-5 py-10 bg-primary/5 border border-primary/20 rounded-3xl text-center">
                 <h2 className="text-3xl font-bold mb-4">Need to check a fruit right now?</h2>
                 <p className="text-muted-foreground mb-8 max-w-xl mx-auto">
                     Our AI model is ready to scan your produce. No app download required - works right in your browser.

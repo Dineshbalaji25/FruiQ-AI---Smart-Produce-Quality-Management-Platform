@@ -16,7 +16,7 @@ SHELF_LIFE_RULES = {
 }
 
 
-def estimate_shelf_life(fruit_type, freshness_score, class_prediction):
+def estimate_shelf_life(fruit_type, freshness_score, class_prediction, *, is_uncertain=False):
     """
     Returns estimated days, optimal consumption date, and storage recommendation
     based on fruit type, freshness score, and predicted safety/quality class.
@@ -30,10 +30,13 @@ def estimate_shelf_life(fruit_type, freshness_score, class_prediction):
 
     if normalized_class == 'formalin':
         estimated_days = 0
-        recommendation = "Chemical contamination (Formalin) suspected. Quarantine and do not consume or distribute."
+        recommendation = "Possible chemical treatment (Formalin flag). Do not consume or distribute pending verification."
     elif normalized_class == 'rotten' or freshness_score < 30:
         estimated_days = 0
         recommendation = "Dispose of securely. Do not consume."
+    elif is_uncertain or normalized_class != 'fresh':
+        estimated_days = None
+        recommendation = "Inconclusive scan. Retake the photo in better light."
     elif freshness_score < 40:
         estimated_days = max(1, int(rules['moderate'] * 0.2))
         recommendation = "Consume immediately. Very low freshness detected. Keep refrigerated."
@@ -57,10 +60,12 @@ def estimate_shelf_life(fruit_type, freshness_score, class_prediction):
             f"Excellent freshness. Can be stored at room temperature or refrigerated for up to {estimated_days} days."
         )
 
-    optimal_date = datetime.now(timezone.utc) + timedelta(days=estimated_days)
+    optimal_date = None
+    if estimated_days:
+        optimal_date = (datetime.now(timezone.utc) + timedelta(days=estimated_days)).date().isoformat()
 
     return {
         "estimated_days": estimated_days,
-        "optimal_consumption_date": optimal_date.strftime("%Y-%m-%d"),
+        "optimal_consumption_date": optimal_date,
         "storage_recommendation": recommendation,
     }

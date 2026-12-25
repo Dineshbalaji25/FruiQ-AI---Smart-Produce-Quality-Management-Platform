@@ -48,11 +48,25 @@ def create_app(config_class=Config):
     from .database import models  # noqa: F401
     from .routes.prediction_routes import bp as prediction_bp, get_prediction_service, init_prediction_service
     from .routes.auth_routes import bp as auth_bp
+    from .routes.household_routes import bp as household_bp
+    from .routes.kitchen_routes import bp as kitchen_bp
+    from .services.kitchen_providers import provider_settings
     from .routes.contact_routes import bp as contact_bp
 
     app.register_blueprint(prediction_bp, url_prefix='/api/v1')
     app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
+    app.register_blueprint(household_bp, url_prefix='/api/v1/household')
+    if not app.testing:
+        for name, value in provider_settings().items():
+            app.config.setdefault(name, value)
+    app.register_blueprint(kitchen_bp, url_prefix='/api/v1/kitchen')
     app.register_blueprint(contact_bp, url_prefix='/api/v1')
+
+    @app.cli.command('send-reminders')
+    def send_reminders():
+        """Dispatch opted-in reminders due at the current local time."""
+        from .services.reminders import dispatch
+        dispatch(datetime.datetime.now(datetime.timezone.utc))
 
     # Preload model at startup in production/dev so Gunicorn --preload shares weights across workers
     if not app.config.get('TESTING', False) and os.environ.get('SKIP_MODEL_PRELOAD') != '1':

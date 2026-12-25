@@ -1,0 +1,4 @@
+# Install separately from TensorFlow (see README).
+paddleocr==3.4.1
+paddlepaddle==3.3.1
+msvc-runtime==14.51.36231; sys_platform == "win32"

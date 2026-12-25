@@ -8,7 +8,7 @@ export function UserSegments() {
             id: "consumers",
             title: "Consumers",
             icon: <ShoppingCart className="w-6 h-6" />,
-            description: "Check if the fruit you bought is safe before eating.",
+            description: "Check for visible signs of spoilage and track the produce you buy.",
             action: "Scan your first fruit",
             color: "bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400"
         },

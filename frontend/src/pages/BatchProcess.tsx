@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Camera } from '../components/upload/Camera';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { assessProduce, photoLimit } from '../utils/assessment';
 
 // ✅ Single source of truth for the API base URL
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -23,14 +24,15 @@ interface BatchResult {
         confidence: number;
         freshness_score: number;
         grade: string;
+        is_uncertain?: boolean;
     };
     safety?: {
         formalin_detected: boolean;
         confidence: number;
-        safe_for_consumption: boolean;
+        safe_for_consumption: boolean | null;
     };
     shelf_life?: {
-        estimated_days: number;
+        estimated_days: number | null;
         storage_recommendation: string;
     };
     error?: string;
@@ -51,13 +53,6 @@ export function BatchProcess() {
     const [selectedProtocol, setSelectedProtocol] = useState(PROTOCOLS[0]);
     const [supplier, setSupplier] = useState('');
     const [fruitType, setFruitType] = useState('apple');
-
-    const calculateInhouseGrade = (score: number) => {
-        if (score >= selectedProtocol.thresholds.A) return 'A';
-        if (score >= selectedProtocol.thresholds.B) return 'B';
-        if (score >= selectedProtocol.thresholds.C) return 'C';
-        return 'Reject';
-    };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files.length > 0) {
@@ -121,36 +116,26 @@ export function BatchProcess() {
         setCameraOpen(false);
     }, []);
 
-    const getGeneralAssessment = () => {
-        if (!results) return null;
-
-        const produceResults = results.filter(r => !r.error && r.prediction && r.is_produce !== false);
-        const nonProduceCount = results.filter(r => !r.error && r.is_produce === false).length;
-        if (produceResults.length === 0 && nonProduceCount === 0) return null;
-
-        const total = produceResults.length;
-        const fresh = produceResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'A').length;
-        const rejected = produceResults.filter(r => calculateInhouseGrade(r.prediction?.freshness_score || 0) === 'Reject' || r.safety?.formalin_detected).length;
-        const formalin = produceResults.filter(r => r.safety?.formalin_detected).length;
-
-        const avgScore = total > 0
-            ? produceResults.reduce((acc, curr) => acc + (curr.prediction?.freshness_score || 0), 0) / total
-            : 0;
-
-        return {
-            total,
-            fresh,
-            rejected,
-            formalin,
-            nonProduceCount,
-            avgScore: Math.round(avgScore)
-        };
+    const rows = results?.map(result => {
+        const { prediction } = result;
+        const assessment = prediction && !result.error && result.is_produce !== false
+            ? assessProduce({ ...result, prediction }, selectedProtocol.thresholds)
+            : null;
+        return { ...result, assessment };
+    }) ?? [];
+    const graded = rows.filter(row => row.assessment);
+    const assessment = {
+        total: graded.length,
+        fresh: graded.filter(row => row.assessment?.grade === 'A').length,
+        rejected: graded.filter(row => row.assessment?.grade === 'Reject').length,
+        review: graded.filter(row => row.assessment?.grade === 'Review').length,
+        avgScore: graded.length
+            ? Math.round(graded.reduce((sum, row) => sum + (row.prediction?.freshness_score ?? 0), 0) / graded.length)
+            : 0,
     };
 
-    const assessment = getGeneralAssessment();
-
     const generateBatchPDF = () => {
-        if (!results || !assessment) return;
+        if (!results) return;
 
         const doc = new jsPDF();
         const timestamp = new Date().toLocaleString();
@@ -188,19 +173,19 @@ export function BatchProcess() {
         const docWithTable = doc as unknown as { lastAutoTable: { finalY: number }; internal: { getNumberOfPages: () => number } };
         const lastY = docWithTable.lastAutoTable.finalY || 100;
 
+        doc.setFontSize(10);
+        doc.text(photoLimit, 15, lastY + 8);
         doc.text('Detailed Sample Inventory', 15, lastY + 15);
 
         autoTable(doc, {
             startY: lastY + 20,
-            head: [['Sample ID', 'Classification', 'Score', 'Status', 'In-house Grade']],
-            body: results.map(res => [
-                res.filename,
-                res.is_produce === false
-                    ? `Not Produce (${res.object_detection?.detected_object || 'Object'})`
-                    : (res.safety?.formalin_detected ? 'Formalin' : (res.prediction?.class || 'N/A')),
-                res.is_produce === false ? '-' : `${res.prediction?.freshness_score || 0}%`,
-                res.is_produce === false ? 'SKIPPED' : (res.safety?.formalin_detected ? 'FAIL (Safety)' : 'PASS'),
-                res.is_produce === false ? 'N/A' : calculateInhouseGrade(res.prediction?.freshness_score || 0)
+            head: [['Sample ID', 'Visual assessment', 'Score', 'Status', 'In-house Grade']],
+            body: rows.map(row => [
+                row.filename,
+                row.assessment?.title ?? (row.error ? 'Error' : 'Not graded'),
+                row.assessment ? `${row.prediction?.freshness_score}%` : '-',
+                row.assessment?.grade === 'Review' ? 'Review' : row.assessment ? 'Graded' : row.error ? 'Error' : 'Skipped',
+                row.assessment?.grade ?? 'N/A',
             ]),
             theme: 'striped',
             headStyles: { fillColor: [50, 50, 50] }
@@ -219,9 +204,9 @@ export function BatchProcess() {
     };
 
     return (
-        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in zoom-in duration-300">
-            <div className="flex justify-between items-center">
-                <h2 className="text-3xl font-bold tracking-tight">Bulk AI Inspection</h2>
+        <div className="wrap content-page batch-page space-y-6">
+            <div className="page-heading">
+                <div><h1>Batch Process</h1><p>Check up to 50 fruit photos together and export the results.</p></div>
                 <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={generateBatchPDF}>
                         <FileText className="w-4 h-4 mr-2" />
@@ -230,11 +215,8 @@ export function BatchProcess() {
                 </div>
             </div>
 
-            <div className="bg-primary/5 border border-primary/20 rounded-xl p-6">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-foreground">
-                    <CheckCircle className="w-5 h-5 text-primary" />
-                    Batch Analysis Criteria & Guidelines
-                </h3>
+            <details className="scan-options surface p-5 rounded-2xl">
+                <summary className="mb-1"><CheckCircle className="w-5 h-5 text-primary" />Photo guidelines</summary>
                 <div className="grid md:grid-cols-2 gap-x-12 gap-y-6">
                     <div className="space-y-4 text-sm">
                         <div className="flex items-start gap-3">
@@ -264,14 +246,14 @@ export function BatchProcess() {
                             <AlertTriangle className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0" />
                             <div>
                                 <p className="font-semibold text-foreground">Single Item Preference</p>
-                                <p className="text-muted-foreground mt-1">For optimal AI confidence boundaries, each image should preferably contain one focal fruit rather than a pile.</p>
+                                <p className="text-muted-foreground mt-1">Center one fruit in each photo.</p>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
+            </details>
 
-            <div className="grid md:grid-cols-3 gap-8 items-start">
+            <div className="grid md:grid-cols-3 gap-6 items-start">
                 <div className="md:col-span-1 space-y-6">
                     <div className="bg-card border rounded-xl p-6 space-y-4">
                         <h3 className="font-bold flex items-center gap-2">
@@ -281,7 +263,7 @@ export function BatchProcess() {
 
                         <div className="space-y-4">
                             <div>
-                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">Quality Standard</label>
+                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-2">Quality Standard</label>
                                 <select
                                     className="w-full bg-muted border-none rounded-lg px-3 py-2 text-sm"
                                     value={selectedProtocol.id}
@@ -293,7 +275,7 @@ export function BatchProcess() {
                                 </select>
                             </div>
                             <div>
-                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">Fruit Variety</label>
+                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-2">Fruit Variety</label>
                                 <select
                                     className="w-full bg-muted border-none rounded-lg px-3 py-2 text-sm capitalize"
                                     value={fruitType}
@@ -313,7 +295,7 @@ export function BatchProcess() {
                                 </select>
                             </div>
                             <div>
-                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-2">Supplier / Source</label>
+                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-2">Supplier / Source</label>
                                 <input
                                     type="text"
                                     className="w-full bg-muted border-none rounded-lg px-3 py-2 text-sm"
@@ -341,7 +323,7 @@ export function BatchProcess() {
 
                         <div className="border-2 border-dashed border-border rounded-xl p-6 bg-muted/30 flex flex-col items-center justify-center min-h-[120px]">
                             <span className="text-3xl font-black text-primary">{files.length}</span>
-                            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-widest mt-1">Images in Queue</p>
+                            <p className="text-xs text-muted-foreground uppercase font-bold tracking-widest mt-1">Images in Queue</p>
                         </div>
 
                         <Button className="w-full" disabled={files.length === 0 || loading} onClick={handleUpload}>
@@ -368,19 +350,19 @@ export function BatchProcess() {
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
                             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                                 <div className="bg-card border rounded-xl p-4 text-center">
-                                    <p className="text-[10px] text-muted-foreground uppercase font-bold">Total</p>
+                                    <p className="text-xs text-muted-foreground uppercase font-bold">Total</p>
                                     <p className="text-2xl font-black">{assessment?.total}</p>
                                 </div>
                                 <div className="bg-card border rounded-xl p-4 text-center">
-                                    <p className="text-[10px] text-primary uppercase font-bold">Fresh (Grade A)</p>
+                                    <p className="text-xs text-primary uppercase font-bold">Fresh (Grade A)</p>
                                     <p className="text-2xl font-black text-primary">{assessment?.fresh}</p>
                                 </div>
                                 <div className="bg-card border rounded-xl p-4 text-center">
-                                    <p className="text-[10px] text-destructive uppercase font-bold">Rejected</p>
+                                    <p className="text-xs text-destructive uppercase font-bold">Rejected</p>
                                     <p className="text-2xl font-black text-destructive">{assessment?.rejected}</p>
                                 </div>
                                 <div className="bg-primary/10 border border-primary/20 rounded-xl p-4 text-center">
-                                    <p className="text-[10px] text-primary uppercase font-bold">Avg. Score</p>
+                                    <p className="text-xs text-primary uppercase font-bold">Avg. Score</p>
                                     <p className="text-2xl font-black text-primary">{assessment?.avgScore}/100</p>
                                 </div>
                             </div>
@@ -391,7 +373,7 @@ export function BatchProcess() {
                                     Standard Applied: {selectedProtocol.name}
                                 </div>
                                 <table className="w-full text-left text-xs">
-                                    <thead className="bg-muted/50 text-muted-foreground uppercase font-bold text-[10px]">
+                                    <thead className="bg-muted/50 text-muted-foreground uppercase font-bold text-xs">
                                         <tr>
                                             <th className="px-4 py-2">Metric Parameter</th>
                                             <th className="px-4 py-2">Standard Required</th>
@@ -403,30 +385,29 @@ export function BatchProcess() {
                                             <td className="px-4 py-3 font-medium">Class A Threshold</td>
                                             <td className="px-4 py-3">≥ {selectedProtocol.thresholds.A}%</td>
                                             <td className="px-4 py-3 text-right font-bold text-primary">
-                                                {assessment?.fresh} Samples Met Standard
+                                                {assessment.fresh} {assessment.fresh === 1 ? 'sample' : 'samples'} met standard
                                             </td>
                                         </tr>
                                         <tr>
-                                            <td className="px-4 py-3 font-medium">Batch Auto-Reject Rate</td>
-                                            <td className="px-4 py-3">&lt; {selectedProtocol.thresholds.C}% / Formalin</td>
+                                            <td className="px-4 py-3 font-medium">Rejections</td>
+                                            <td className="px-4 py-3">&lt; {selectedProtocol.thresholds.C}% or warning</td>
                                             <td className={`px-4 py-3 text-right font-bold ${assessment?.rejected && assessment.rejected > 0 ? 'text-destructive' : 'text-primary'}`}>
-                                                {assessment?.rejected} Samples Rejected
+                                                {assessment.rejected} {assessment.rejected === 1 ? 'sample' : 'samples'} rejected
                                             </td>
                                         </tr>
                                         <tr>
-                                            <td className="px-4 py-3 font-medium">Safety Assessment</td>
-                                            <td className="px-4 py-3 text-primary">0% Chemical Treatment</td>
-                                            <td className={`px-4 py-3 text-right font-bold ${assessment?.formalin && assessment.formalin > 0 ? 'text-destructive' : 'text-primary'}`}>
-                                                {assessment?.formalin && assessment.formalin > 0 ? 'FAIL (Toxins Detected)' : 'PASS - CLEAR'}
-                                            </td>
+                                            <td className="px-4 py-3 font-medium">Needs review</td>
+                                            <td className="px-4 py-3">Inconclusive</td>
+                                            <td className="px-4 py-3 text-right font-bold">{assessment.review}</td>
                                         </tr>
                                     </tbody>
                                 </table>
+                                <p className="px-4 py-3 border-t text-xs text-muted-foreground">{photoLimit}</p>
                             </div>
 
                             <div className="bg-card border rounded-xl overflow-hidden">
                                 <table className="w-full text-left text-xs">
-                                    <thead className="bg-muted text-muted-foreground uppercase font-bold text-[10px]">
+                                    <thead className="bg-muted text-muted-foreground uppercase font-bold text-xs">
                                         <tr>
                                             <th className="px-4 py-3">File ID</th>
                                             <th className="px-4 py-3">Result</th>
@@ -435,13 +416,13 @@ export function BatchProcess() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y">
-                                        {results?.map((res, i) => (
+                                        {rows.map((res, i) => (
                                             <tr key={i}>
                                                 <td className="px-4 py-3 font-mono truncate max-w-[150px]">{res.filename}</td>
-                                                {res.error ? (
+                                                {res.error || (!res.assessment && res.is_produce !== false) ? (
                                                     <>
                                                         <td className="px-4 py-3">
-                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-destructive/10 text-destructive">
+                                                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-destructive/10 text-destructive">
                                                                 Error
                                                             </span>
                                                         </td>
@@ -451,7 +432,7 @@ export function BatchProcess() {
                                                 ) : res.is_produce === false ? (
                                                     <>
                                                         <td className="px-4 py-3">
-                                                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                                                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
                                                                 Not Produce ({res.object_detection?.detected_object || 'Object'})
                                                             </span>
                                                         </td>
@@ -461,17 +442,16 @@ export function BatchProcess() {
                                                 ) : (
                                                     <>
                                                         <td className="px-4 py-3">
-                                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${res.safety?.formalin_detected ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
-                                                                }`}>
-                                                                {res.safety?.formalin_detected ? 'Contaminated' : (res.prediction?.class || 'N/A')}
+                                                            <span className={`text-xs font-bold ${res.assessment?.grade === 'Reject' ? 'text-destructive' :
+                                                                res.assessment?.grade === 'Review' ? 'text-amber-600' : 'text-primary'}`}>
+                                                                {res.assessment?.title}
                                                             </span>
                                                         </td>
                                                         <td className="px-4 py-3 text-center font-bold">
                                                             {res.prediction?.freshness_score}%
                                                         </td>
-                                                        <td className={`px-4 py-3 text-right font-black ${calculateInhouseGrade(res.prediction?.freshness_score || 0) === 'A' ? 'text-primary' : 'text-orange-500'
-                                                            }`}>
-                                                            {calculateInhouseGrade(res.prediction?.freshness_score || 0)}
+                                                        <td className="px-4 py-3 text-right font-black">
+                                                            {res.assessment?.grade}
                                                         </td>
                                                     </>
                                                 )}

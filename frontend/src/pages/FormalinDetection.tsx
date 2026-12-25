@@ -15,7 +15,7 @@ export function FormalinDetection() {
     };
 
     return (
-        <div className="max-w-4xl mx-auto px-4 py-12">
+        <div className="wrap content-page max-w-4xl">
             <Helmet>
                 <title>Formalin Detection in Fruits using AI | FruiQ AI</title>
                 <meta

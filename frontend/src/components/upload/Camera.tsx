@@ -139,7 +139,7 @@ export function Camera({ onCapture, onClose }: CameraProps) {
 
                     {/* Instructions Overlay */}
                     {showInstructions && (
-                        <div className="absolute inset-0 bg-black/80 backdrop-blur-md z-20 flex flex-col p-8 overflow-y-auto">
+                        <div className="absolute inset-0 bg-slate-950 z-20 flex flex-col p-8 overflow-y-auto">
                             <div className="flex-1 flex flex-col justify-center max-w-sm mx-auto w-full">
                                 <div className="bg-primary/10 w-16 h-16 rounded-3xl flex items-center justify-center mb-6 self-start border border-primary/20">
                                     <Zap className="w-8 h-8 text-primary fill-primary" />

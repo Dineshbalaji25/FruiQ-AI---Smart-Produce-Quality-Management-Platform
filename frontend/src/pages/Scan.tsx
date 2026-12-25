@@ -1,10 +1,13 @@
 import React, { useState, useCallback } from 'react';
-import { UploadCloud, CheckCircle, AlertTriangle, RefreshCw, Apple, Camera as CameraIcon, Settings, Activity, FileText } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { UploadCloud, AlertTriangle, RefreshCw, Apple, Camera as CameraIcon, Settings, Activity, FileText, Refrigerator } from 'lucide-react';
 import { Button } from '../components/common/Button';
 import { motion } from 'framer-motion';
 import { Camera } from '../components/upload/Camera';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { assessProduce, photoLimit } from '../utils/assessment';
+import { checkDate } from '../utils/fridge';
 
 // ✅ Single source of truth for the API base URL
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -54,7 +57,7 @@ interface PredictionResult {
     safety: {
         formalin_detected: boolean;
         confidence: number;
-        safe_for_consumption: boolean;
+        safe_for_consumption: boolean | null;
     };
     metadata: {
         fruit_type: string;
@@ -63,8 +66,8 @@ interface PredictionResult {
         model_version: string;
     };
     shelf_life?: {
-        estimated_days: number;
-        optimal_consumption_date: string;
+        estimated_days: number | null;
+        optimal_consumption_date: string | null;
         storage_recommendation: string;
     };
     visualization?: {
@@ -85,12 +88,17 @@ export function Scan() {
     const [fruitType, setFruitType] = useState('apple');
     const [includeGradcam, setIncludeGradcam] = useState(false);
 
-    const calculateInhouseGrade = (score: number) => {
-        if (score >= selectedProtocol.thresholds.A) return 'A';
-        if (score >= selectedProtocol.thresholds.B) return 'B';
-        if (score >= selectedProtocol.thresholds.C) return 'C';
-        return 'Reject';
-    };
+    const assessment = result && result.is_produce !== false
+        ? assessProduce(result, selectedProtocol.thresholds)
+        : null;
+    const shelfLife = assessment?.days
+        ? `${assessment.days} ${assessment.days === 1 ? 'day' : 'days'}`
+        : 'Unavailable';
+    const variety = result?.metadata?.fruit_type ?? '';
+    const fromScan = assessment?.days ? {
+        name: variety === 'other' ? '' : variety.charAt(0).toUpperCase() + variety.slice(1),
+        checkOn: checkDate(assessment.days, result?.metadata.timestamp ? new Date(result.metadata.timestamp) : new Date()),
+    } : null;
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files.length > 0) {
@@ -152,11 +160,11 @@ export function Scan() {
     }, [runPrediction]);
 
     const generatePDF = async () => {
-        if (!result || result.is_produce === false) return;
+        if (!result || !assessment) return;
 
         const doc = new jsPDF();
         const timestamp = new Date().toLocaleString();
-        const inhouseGrade = calculateInhouseGrade(result.prediction.freshness_score);
+        const inhouseGrade = assessment.grade;
 
         // 🟢 Header (FruiQ AI branding)
         doc.setFillColor(34, 197, 94); // Primary green
@@ -198,14 +206,18 @@ export function Scan() {
         if (previewUrl) {
             try {
                 const img = new Image();
-                img.src = previewUrl;
-                await new Promise((resolve) => { img.onload = resolve; });
+                await new Promise<void>((resolve, reject) => {
+                    img.onload = () => resolve();
+                    img.onerror = () => reject(new Error('Preview image could not be decoded'));
+                    img.src = previewUrl;
+                });
                 doc.addImage(img, 'JPEG', 15, 90, 80, 60);
                 doc.setFontSize(9);
                 doc.setTextColor(150, 150, 150);
                 doc.text('Captured Evidence Image', 15, 155);
             } catch (e) {
                 console.error('PDF Image failed', e);
+                doc.text('Image preview unavailable', 15, 100);
             }
         }
 
@@ -214,9 +226,9 @@ export function Scan() {
             startY: 165,
             head: [['Metric Parameter', 'Standard Threshold', 'Actual Result', 'Comparison']],
             body: [
-                ['Freshness Score', `${selectedProtocol.thresholds.A}% (Min for A)`, `${result.prediction.freshness_score}%`, result.prediction.freshness_score >= selectedProtocol.thresholds.A ? 'PASS' : 'WARNING'],
-                ['Safety Treatment', 'Negative', result.safety.formalin_detected ? 'POSITIVE' : 'NEGATIVE', result.safety.formalin_detected ? 'FAIL' : 'PASS'],
-                ['Estimated Shelf Life', '-', `${result.shelf_life?.estimated_days || 0} Days`, '-'],
+                ['Freshness Score', `${selectedProtocol.thresholds.A}% (Min for A)`, `${result.prediction.freshness_score}%`, inhouseGrade],
+                ['Visual assessment', '-', assessment.title, '-'],
+                ['Estimated Shelf Life', '-', shelfLife, '-'],
                 ['AI Confidence', '> 80%', `${(result.prediction.confidence * 100).toFixed(1)}%`, result.prediction.confidence > 0.8 ? 'OPTIMAL' : 'MARGINAL']
             ],
             theme: 'striped',
@@ -229,10 +241,8 @@ export function Scan() {
         doc.text('AI Intelligence Insight:', 15, finalY + 15);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
-        const advice = result.safety.formalin_detected
-            ? "High confidence of formalin detected. Do not distribute."
-            : `Product matches ${selectedProtocol.name} requirements. Estimated consumption window is ${result.shelf_life?.estimated_days} days.`;
-        doc.text(advice, 15, finalY + 22);
+        doc.text(assessment.advice, 15, finalY + 22, { maxWidth: 180 });
+        doc.text(photoLimit, 15, finalY + 36);
 
         doc.setFontSize(8);
         doc.setTextColor(150, 150, 150);
@@ -242,15 +252,11 @@ export function Scan() {
     };
 
     return (
-        <div className="max-w-6xl mx-auto p-4 md:p-8 space-y-8 animate-in fade-in duration-500 pt-20">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="wrap content-page scan-page space-y-6">
+            <div className="page-heading">
                 <div>
-                    <h2 className="text-3xl sm:text-4xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-foreground via-foreground/90 to-primary">
-                        AI Quality Inspection
-                    </h2>
-                    <p className="text-sm text-muted-foreground mt-1 font-medium">
-                        Instant produce inspection powered by EfficientNetV2 neural networks
-                    </p>
+                    <h1>Scan fruit</h1>
+                    <p>Take a photo or upload a clear image of one fruit to check its visible condition.</p>
                 </div>
                 <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => window.print()} className="hidden md:flex rounded-xl font-bold border-border/80">
@@ -262,15 +268,12 @@ export function Scan() {
 
             <div className="grid md:grid-cols-2 gap-8">
                 <div className="flex flex-col space-y-6">
-                    <div className="glass-card rounded-3xl p-6 space-y-5 border border-border/80 shadow-xl">
-                        <h3 className="font-bold text-lg flex items-center gap-2 text-foreground">
-                            <Settings className="w-5 h-5 text-emerald-500" />
-                            Inspection Parameters
-                        </h3>
+                    <details className="scan-options surface rounded-2xl p-5 open:space-y-5">
+                        <summary><Settings className="w-5 h-5 text-primary" />Inspection settings</summary>
 
                         <div className="grid gap-4">
                             <div>
-                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-2">Quality Threshold Standard</label>
+                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-2">Quality Threshold Standard</label>
                                 <div className="grid grid-cols-1 gap-2.5">
                                     {PROTOCOLS.map((p) => (
                                         <button
@@ -289,7 +292,7 @@ export function Scan() {
                             </div>
 
                             <div>
-                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Batch / Supplier Reference</label>
+                                <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">Batch / Supplier Reference</label>
                                 <input
                                     type="text"
                                     placeholder="Enter batch number or supplier name..."
@@ -301,7 +304,7 @@ export function Scan() {
 
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Fruit Variety</label>
+                                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">Fruit Variety</label>
                                     <select
                                         className="w-full bg-muted/50 border border-border/60 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 capitalize font-medium"
                                         value={fruitType}
@@ -321,7 +324,7 @@ export function Scan() {
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">XAI Heatmap (Grad-CAM)</label>
+                                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-widest block mb-1">XAI Heatmap (Grad-CAM)</label>
                                     <div className="flex items-center h-[42px] px-3 bg-muted/50 rounded-xl border border-border/60">
                                         <label className="flex items-center cursor-pointer w-full justify-between">
                                             <span className="text-xs font-semibold text-foreground">Explainable AI</span>
@@ -340,44 +343,42 @@ export function Scan() {
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </details>
 
                     <div className="flex gap-3">
                         <Button
-                            className="flex-1 h-13 text-md font-bold rounded-2xl bg-gradient-to-r from-teal-500 to-emerald-500 text-white shadow-lg shadow-teal-500/20"
+                            className="flex-1 h-13 font-bold rounded-xl bg-primary text-white"
                             onClick={() => setCameraOpen(true)}
                         >
                             <CameraIcon className="w-5 h-5 mr-2" />
-                            Live Camera Scan
+                            Camera
                         </Button>
-                        <label className="flex-1 h-13 glass-card border border-border/80 hover:border-emerald-500/50 text-foreground flex items-center justify-center rounded-2xl cursor-pointer transition-all text-md font-bold shadow-md hover:shadow-lg">
+                        <label className="flex-1 h-13 surface border border-border/80 hover:border-emerald-500/50 text-foreground flex items-center justify-center rounded-2xl cursor-pointer transition-all text-sm font-bold">
                             <UploadCloud className="w-5 h-5 mr-2 text-emerald-500" />
                             Upload Image
                             <input type="file" className="hidden" accept="image/*" onChange={handleFileChange} />
                         </label>
                     </div>
 
-                    <div className="border-2 border-dashed border-border/80 rounded-3xl p-6 glass-card flex flex-col items-center justify-center min-h-[280px] hover:border-emerald-500/50 transition-all relative overflow-hidden">
+                    <div className="border-2 border-dashed border-border/80 rounded-2xl p-6 surface flex flex-col items-center justify-center min-h-[280px] hover:border-emerald-500/50 transition-all relative overflow-hidden">
                         {!previewUrl ? (
                             <div className="flex flex-col items-center text-center space-y-3">
                                 <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20">
-                                    <Apple className="w-12 h-12 text-emerald-500 animate-float" />
+                                    <Apple className="w-12 h-12 text-primary" />
                                 </div>
-                                <span className="text-lg font-bold text-foreground">Ready for AI Inspection</span>
+                                <span className="text-lg font-bold text-foreground">Add a fruit photo</span>
                                 <span className="text-xs text-muted-foreground max-w-xs leading-relaxed font-medium">
-                                    Capture via camera or drag & drop fruit photos for instant freshness analysis
+                                    Choose Camera or Upload Image. Use good light and keep the fruit in focus.
                                 </span>
                             </div>
                         ) : (
                             <div className="relative w-full h-full flex items-center justify-center group">
-                                <img src={previewUrl} alt="Preview" className="max-h-[300px] rounded-2xl object-contain shadow-xl" />
-                                {loading && (
-                                    <div className="absolute inset-x-0 h-1 bg-emerald-400 shadow-[0_0_20px_#10b981] animate-scan-laser" />
-                                )}
+                                <img src={previewUrl} alt="Preview" className="max-h-[300px] rounded-2xl object-contain" />
+
                                 <Button
                                     variant="secondary"
                                     size="icon"
-                                    className="absolute top-2 right-2 rounded-full shadow-lg bg-background/80 backdrop-blur-md hover:bg-background"
+                                    className="absolute top-2 right-2 rounded-full shadow-lg bg-background hover:bg-background"
                                     onClick={() => {
                                         setFile(null);
                                         setPreviewUrl(null);
@@ -392,12 +393,12 @@ export function Scan() {
                     </div>
 
                     <Button
-                        className="w-full text-lg h-14 font-extrabold rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white shadow-xl shadow-emerald-500/25 transition-all"
+                        className="w-full text-base h-13 font-bold rounded-xl bg-primary text-white"
                         disabled={!file || loading}
                         onClick={handleUpload}
                     >
                         {loading ? <RefreshCw className="w-5 h-5 animate-spin mr-2" /> : null}
-                        {loading ? 'Running Neural Networks...' : 'Automated Quality Inspection'}
+                        {loading ? 'Checking your photo…' : 'Check freshness'}
                     </Button>
 
                     {error && (
@@ -412,11 +413,11 @@ export function Scan() {
                     />
                 )}
 
-                <div className="bg-card border rounded-xl overflow-hidden shadow-sm relative min-h-[400px]">
+                <div className="bg-card border rounded-xl overflow-hidden shadow-sm relative min-h-[260px]">
                     {loading ? (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm z-10">
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-background z-10">
                             <RefreshCw className="w-10 h-10 text-primary animate-spin mb-4" />
-                            <p className="animate-pulse font-medium text-lg">Running Neural Networks...</p>
+                            <p className="animate-pulse font-medium text-lg">Checking your photo…</p>
                         </div>
                     ) : result && result.is_produce === false ? (
                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 h-full flex flex-col space-y-6">
@@ -452,24 +453,21 @@ export function Scan() {
                             )}
 
                             <div className="bg-muted/30 border rounded-xl p-4 text-xs text-muted-foreground leading-relaxed">
-                                Produce quality grading, freshness scoring, Brix estimation, and formalin checks are only performed on fruits and vegetables. Please upload a clear produce image.
+                                Please upload a clear photo of a fruit or vegetable to estimate its freshness.
                             </div>
 
-                            <div className="flex gap-2 mt-auto">
+                            <div className="flex flex-wrap gap-2 mt-auto">
                                 <Button className="flex-1" variant="outline" size="sm" onClick={() => setResult(null)}>
                                     <RefreshCw className="w-4 h-4 mr-2" />
                                     Scan Another Image
                                 </Button>
                             </div>
                         </motion.div>
-                    ) : result ? (
+                    ) : result && assessment ? (
                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 h-full flex flex-col space-y-6">
-                            <div className="flex items-start justify-between border-b pb-6">
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-6">
                                 <div>
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="text-xs font-bold uppercase tracking-widest px-2 py-0.5 bg-primary/10 text-primary rounded">Detected</span>
-                                        <h3 className="text-3xl font-bold capitalize">{result.prediction.class}</h3>
-                                    </div>
+                                    <h3 className="text-2xl font-bold mb-1">{assessment.title}</h3>
                                     <p className="text-muted-foreground flex items-center gap-2">
                                         <Activity className="w-4 h-4" />
                                         AI Confidence: {(result.prediction.confidence * 100).toFixed(1)}%
@@ -477,10 +475,9 @@ export function Scan() {
                                 </div>
                                 <div className="text-right flex flex-col items-end">
                                     <div className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1">Protocol Result</div>
-                                    <div className={`text-4xl font-black flex items-center gap-1 ${calculateInhouseGrade(result.prediction.freshness_score) === 'A' ? 'text-primary' :
-                                        calculateInhouseGrade(result.prediction.freshness_score) === 'Reject' ? 'text-destructive' : 'text-orange-500'
-                                        }`}>
-                                        Grade {calculateInhouseGrade(result.prediction.freshness_score)}
+                                    <div className={`text-3xl font-black ${assessment.grade === 'Reject' ? 'text-destructive' :
+                                        assessment.grade === 'Review' ? 'text-amber-600' : 'text-primary'}`}>
+                                        {assessment.grade.length === 1 ? `Grade ${assessment.grade}` : assessment.grade}
                                     </div>
                                     <div className="text-xs font-medium text-muted-foreground mt-1">Based on {selectedProtocol.name}</div>
                                 </div>
@@ -488,7 +485,7 @@ export function Scan() {
 
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="bg-muted/50 p-4 rounded-xl border border-border">
-                                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Freshness Score</p>
+                                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Freshness Score</p>
                                     <div className="flex items-end gap-1">
                                         <span className="text-2xl font-black">{result.prediction.freshness_score}</span>
                                         <span className="text-sm text-muted-foreground mb-1">/100</span>
@@ -501,45 +498,25 @@ export function Scan() {
                                     </div>
                                 </div>
                                 <div className="bg-muted/50 p-4 rounded-xl border border-border">
-                                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Shelf Life Index</p>
-                                    <div className="flex items-end gap-1 text-primary">
-                                        <span className="text-2xl font-black">{result.shelf_life?.estimated_days || '0'}</span>
-                                        <span className="text-sm font-medium mb-1">Days</span>
-                                    </div>
-                                    <p className="text-[10px] text-muted-foreground mt-2 truncate">Until optimal ripeness ends</p>
+                                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Estimated shelf life</p>
+                                    <span className="text-lg font-bold">{shelfLife}</span>
                                 </div>
                             </div>
 
-                            <div className="space-y-4">
-                                <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Composition & Safety</h4>
-                                {result.prediction.is_uncertain && (
-                                    <div className="bg-amber-500/10 border-l-4 border-amber-500 p-3 rounded text-amber-600 dark:text-amber-400 text-xs font-medium">
-                                        Low model confidence ({(result.prediction.confidence * 100).toFixed(1)}%). Retake photo in brighter, centered lighting for higher certainty.
-                                    </div>
+                            <div role="status" className={`rounded-xl border p-4 space-y-2 text-sm ${assessment.grade === 'Reject'
+                                ? 'bg-destructive/5 border-destructive/30'
+                                : assessment.grade === 'Review' ? 'bg-amber-500/5 border-amber-500/40' : 'bg-primary/5 border-primary/30'}`}>
+                                <p className="font-medium">{assessment.advice}</p>
+                                {assessment.days && result.shelf_life?.storage_recommendation && (
+                                    <p>{result.shelf_life.storage_recommendation}</p>
                                 )}
-                                {result.safety.formalin_detected ? (
-                                    <div className="bg-destructive/10 border-l-4 border-destructive p-4 rounded flex gap-3 text-destructive">
-                                        <AlertTriangle className="w-6 h-6 shrink-0" />
-                                        <div>
-                                            <p className="font-bold">Contamination Detected</p>
-                                            <p className="text-sm opacity-90">Sample shows high probability of chemical treatment (Formalin).</p>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="bg-primary/10 border-l-4 border-primary p-4 rounded flex gap-3 text-primary">
-                                        <CheckCircle className="w-6 h-6 shrink-0" />
-                                        <div>
-                                            <p className="font-bold">Safety: Certified Safe</p>
-                                            <p className="text-sm opacity-90">No traces of chemical preservatives found in visual spectra.</p>
-                                        </div>
-                                    </div>
-                                )}
+                                <p className="text-muted-foreground">{photoLimit}</p>
                             </div>
 
                             {/* Protocol Comparison Table (Clarifresh Style) */}
                             <div className="bg-card border rounded-lg overflow-hidden">
                                 <table className="w-full text-left text-xs">
-                                    <thead className="bg-muted text-muted-foreground uppercase font-bold text-[10px]">
+                                    <thead className="bg-muted text-muted-foreground uppercase font-bold text-xs">
                                         <tr>
                                             <th className="px-4 py-2">Metric</th>
                                             <th className="px-4 py-2">Standard</th>
@@ -548,23 +525,23 @@ export function Scan() {
                                     </thead>
                                     <tbody className="divide-y">
                                         <tr>
-                                            <td className="px-4 py-3 font-medium">Min Freshness</td>
+                                            <td className="px-4 py-3 font-medium">Grade A threshold</td>
                                             <td className="px-4 py-3">{selectedProtocol.thresholds.A}%</td>
                                             <td className={`px-4 py-3 text-right font-bold ${result.prediction.freshness_score >= selectedProtocol.thresholds.A ? 'text-primary' : 'text-orange-500'}`}>
                                                 {result.prediction.freshness_score}%
                                             </td>
                                         </tr>
+                                        {result.prediction.estimated_brix != null && (
+                                            <tr>
+                                                <td className="px-4 py-3 font-medium">Brix (estimated)</td>
+                                                <td className="px-4 py-3">12.5%</td>
+                                                <td className="px-4 py-3 text-right font-bold">{result.prediction.estimated_brix}%</td>
+                                            </tr>
+                                        )}
                                         <tr>
-                                            <td className="px-4 py-3 font-medium">Brix (Estimated)</td>
-                                            <td className="px-4 py-3">12.5%</td>
-                                            <td className="px-4 py-3 text-right font-bold">{result.prediction.estimated_brix || 13.1}%</td>
-                                        </tr>
-                                        <tr>
-                                            <td className="px-4 py-3 font-medium">Safety Check</td>
-                                            <td className="px-4 py-3 text-primary">Pass</td>
-                                            <td className={`px-4 py-3 text-right font-bold ${result.safety.formalin_detected ? 'text-destructive' : 'text-primary'}`}>
-                                                {result.safety.formalin_detected ? 'FAIL' : 'PASS'}
-                                            </td>
+                                            <td className="px-4 py-3 font-medium">Visual grade</td>
+                                            <td className="px-4 py-3">{selectedProtocol.name}</td>
+                                            <td className="px-4 py-3 text-right font-bold">{assessment.grade}</td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -574,7 +551,7 @@ export function Scan() {
                                 <div className="space-y-3 pt-4 border-t">
                                     <div className="flex justify-between items-center">
                                         <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Internal Defect Logic (XAI)</p>
-                                        <span className="text-[10px] bg-muted px-2 py-0.5 rounded font-mono">Grad-CAM v2</span>
+                                        <span className="text-xs bg-muted px-2 py-0.5 rounded font-mono">Grad-CAM v2</span>
                                     </div>
                                     <img
                                         src={`data:image/jpeg;base64,${result.visualization.heatmap_overlay}`}
@@ -584,7 +561,14 @@ export function Scan() {
                                 </div>
                             )}
 
-                            <div className="flex gap-2 mt-auto">
+                            {fromScan && (
+                                <Button asChild className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white">
+                                    <Link to="/fridge" state={{ fromScan }}>
+                                        <Refrigerator size={18} className="mr-2" /> Add to My Fridge
+                                    </Link>
+                                </Button>
+                            )}
+                            <div className="flex flex-wrap gap-2 mt-auto">
                                 <Button className="flex-1" variant="outline" size="sm" onClick={() => setResult(null)}>
                                     <RefreshCw className="w-4 h-4 mr-2" />
                                     New Sample
@@ -596,10 +580,10 @@ export function Scan() {
                             </div>
                         </motion.div>
                     ) : (
-                        <div className="h-full flex flex-col justify-center items-center text-muted-foreground opacity-50 p-6 text-center">
-                            <Apple className="w-16 h-16 mb-4" />
-                            <p className="font-medium text-lg text-foreground opacity-100">Decision Support Awaiting Input</p>
-                            <p className="text-sm mt-2 max-w-[250px]">Select a protocol and upload an image to generate an automated QC report.</p>
+                        <div className="h-full flex flex-col justify-center items-center text-muted-foreground p-6 text-center">
+                            <Apple className="w-14 h-14 mb-4 text-primary" />
+                            <p className="font-medium text-lg text-foreground opacity-100">Your results will appear here</p>
+                            <p className="text-sm mt-2 max-w-[250px]">A photo can show visible changes, but it cannot confirm food safety.</p>
                         </div>
                     )}
                 </div>

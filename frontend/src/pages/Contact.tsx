@@ -42,13 +42,13 @@ export function Contact() {
     };
 
     return (
-        <div className="space-y-8 animate-in fade-in zoom-in duration-300 pb-12">
+        <div className="wrap content-page space-y-6">
             <div className="flex justify-between items-center">
-                <h2 className="text-3xl font-bold tracking-tight">Contact Us</h2>
+                <h1>Contact us</h1>
             </div>
 
             <p className="text-muted-foreground text-lg max-w-2xl">
-                Have questions about FruiQ AI, need industrial API access, or want to report an issue? Our team is here to help you integrate smart produce tracking into your supply chain.
+                Share a question, report a problem or tell us how you use FruiQ.
             </p>
 
             <div className="grid md:grid-cols-3 gap-8 items-start mt-8">
@@ -89,7 +89,7 @@ export function Contact() {
                 </div>
 
                 {/* Contact Form */}
-                <div className="md:col-span-2 bg-card border rounded-2xl p-8 shadow-sm">
+                <div className="md:col-span-2 bg-card border rounded-2xl p-5 sm:p-8 shadow-sm">
                     {submitted ? (
                         <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="flex flex-col items-center justify-center text-center py-12 space-y-4">
                             <div className="bg-primary/10 p-4 rounded-full">

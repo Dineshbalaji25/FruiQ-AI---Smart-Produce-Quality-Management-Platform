@@ -5,6 +5,10 @@ uploads
 models/trained
 backend/venv
 .env
+.env.*
+**/.env
+**/.env.*
+backend/instance
 dist
 node_modules
 *.pyc

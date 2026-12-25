@@ -18,10 +18,18 @@ RUN apt-get update && apt-get install -y \
     libxext6 \
     libxrender-dev \
     libgl1 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# PaddleOCR and TensorFlow need separate Python dependencies.
+COPY backend/requirements-ocr.txt .
+COPY backend/scripts/receipt_worker.py scripts/
+RUN python -m venv venv/receipt \
+    && venv/receipt/bin/python -m pip install --no-cache-dir -r requirements-ocr.txt \
+    && venv/receipt/bin/python scripts/receipt_worker.py --setup
 
 # Copy backend code
 COPY backend/ ./

@@ -199,7 +199,7 @@ class PredictionService:
             for i, name in enumerate(self.classes)
         }
         confidence = float(class_probs[pred_idx]) if pred_idx < len(class_probs) else 0.0
-        is_uncertain = confidence < 0.55
+        is_uncertain = confidence < 0.55 or pred_class not in ("fresh", "rotten", "formalin")
 
         formalin_prob = probabilities.get("formalin", 0.0)
         formalin_detected = pred_class == "formalin" or formalin_prob > self.formalin_threshold
@@ -221,7 +221,13 @@ class PredictionService:
             freshness_score = min(freshness_score, 45.0)
 
         freshness_score = round(freshness_score, 1)
-        grade = "Reject" if formalin_detected else determine_grade(freshness_score)
+        warning = formalin_detected or pred_class == "rotten" or freshness_score < 30
+        if warning:
+            grade = "Reject"
+        elif is_uncertain:
+            grade = "Review"
+        else:
+            grade = determine_grade(freshness_score)
 
         base_brix = 11.0 if fruit_type == "apple" else 10.0
         variance = (freshness_score / 100.0) * 4.0
@@ -249,7 +255,8 @@ class PredictionService:
             "safety": {
                 "formalin_detected": formalin_detected,
                 "confidence": formalin_prob,
-                "safe_for_consumption": (not formalin_detected and pred_class != "rotten"),
+                # A photograph can flag concerns but cannot establish food safety.
+                "safe_for_consumption": False if warning else None,
             },
             "metadata": {
                 "fruit_type": fruit_type,
@@ -261,7 +268,10 @@ class PredictionService:
         }
 
         if include_shelf_life:
-            response["shelf_life"] = estimate_shelf_life(fruit_type, freshness_score, pred_class)
+            response["shelf_life"] = estimate_shelf_life(
+                fruit_type, freshness_score, "formalin" if formalin_detected else pred_class,
+                is_uncertain=is_uncertain,
+            )
 
         if include_gradcam:
             heatmap = generate_gradcam(self.model, img_array, pred_idx)
