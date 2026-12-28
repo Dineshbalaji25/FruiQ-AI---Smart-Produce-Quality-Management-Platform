@@ -198,15 +198,20 @@ def _rain_forecast(key, coord):
     return forecast
 
 
-def weather(config, city):
+def weather(config, city=None, lat=None, lon=None):
     key = config.get('OPENWEATHER_API_KEY')
     if not key:
         raise ProviderError('OpenWeather is not configured.', 503)
+    if lat is not None and lon is not None:
+        params = {'lat': lat, 'lon': lon, 'appid': key, 'units': 'metric'}
+        not_found = 'Weather not found for this location.'
+    else:
+        params = {'q': city, 'appid': key, 'units': 'metric'}
+        not_found = 'City not found. Try adding a country code, such as Pune, IN.'
     data = _call('GET', 'https://api.openweathermap.org/data/2.5/weather',
-                 not_found='City not found. Try adding a country code, such as Pune, IN.',
-                 params={'q': city, 'appid': key, 'units': 'metric'})
+                 not_found=not_found, params=params)
     main = data.get('main')
-    name = data.get('name') or city
+    name = data.get('name') or city or 'Your area'
     region = data.get('sys', {})
     if (not isinstance(main, dict) or not _number(main.get('temp')) or not _number(main.get('humidity'))
             or not 0 <= main['humidity'] <= 100 or not _check_name(name, 120)

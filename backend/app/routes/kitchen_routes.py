@@ -2,6 +2,8 @@ from collections import Counter, OrderedDict
 from threading import Lock
 from time import monotonic
 
+from math import isfinite
+
 from flask import Blueprint, current_app, jsonify, request
 
 from ..services.kitchen_providers import ProviderError, generate_recipe, nutrition, valid_query, weather
@@ -113,4 +115,27 @@ def lookup_food():
 
 @bp.post('/weather')
 def lookup_weather():
+    body = request.get_json(silent=True)
+    lat = body.get('lat') if isinstance(body, dict) else None
+    lon = body.get('lon') if isinstance(body, dict) else None
+    if lat is not None or lon is not None:
+        if (type(lat) not in (int, float) or type(lon) not in (int, float)
+                or not isfinite(lat) or not isfinite(lon)
+                or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+            return jsonify(error='Invalid coordinates.'), 400
+        # Round to ~110 m for privacy and cache reuse.
+        rlat, rlon = round(float(lat), 3), round(float(lon), 3)
+        state = current_app.extensions['kitchen']
+        cache = state['cache']
+        key = ('coords', rlat, rlon)
+        with state['lock']:
+            if key in cache and cache[key][0] > monotonic():
+                return jsonify(cache[key][1])
+        limit('weather', 15)
+        result = weather(current_app.config, lat=rlat, lon=rlon)
+        with state['lock']:
+            cache[key] = (monotonic() + 900, result)
+            if len(cache) > 256:
+                cache.popitem(last=False)
+        return jsonify(result)
     return lookup('city', weather, 900)

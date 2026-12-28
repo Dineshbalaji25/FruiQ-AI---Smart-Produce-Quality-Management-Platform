@@ -22,6 +22,21 @@ function cached(): Cache | null {
     return null
 }
 
+async function locateByGps(): Promise<{ lat: number; lon: number } | null> {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return null
+    return new Promise(resolve => {
+        navigator.geolocation.getCurrentPosition(
+            pos => {
+                const { latitude: lat, longitude: lon } = pos.coords
+                if (Number.isFinite(lat) && Number.isFinite(lon)) resolve({ lat, lon })
+                else resolve(null)
+            },
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+        )
+    })
+}
+
 async function locate() {
     const response = await fetch('https://get.geojs.io/v1/ip/geo.json', {
         credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
@@ -55,7 +70,7 @@ export function WeatherReport() {
     const [initial] = useState(cached)
     const [report, setReport] = useState<Conditions | null>(() =>
         initial && Date.now() - initial.time < interval ? initial.weather : null)
-    const [query, setQuery] = useState({ city: initial?.manual ? initial.city : '', refresh: false })
+    const [query, setQuery] = useState({ city: initial?.manual ? initial.city : '', gps: false, refresh: false })
     const [city, setCity] = useState(initial?.city ?? '')
     const [editing, setEditing] = useState(false)
     const [pending, setPending] = useState(!report)
@@ -67,19 +82,32 @@ export function WeatherReport() {
         let timer: number
         async function update() {
             let target = query.city
+            let payload: { city: string } | { lat: number; lon: number } | null = null
             setPending(true)
             setError('')
             try {
-                if (!target) target = await locate()
-                if (!active) return
-                const weather = await request<Conditions>('kitchen/weather', 'POST', undefined, { city: target }, 35000)
+                if (target) {
+                    payload = { city: target }
+                } else {
+                    const coords = query.gps ? await locateByGps() : null
+                    if (!active) return
+                    if (coords) {
+                        payload = coords
+                    } else {
+                        target = await locate()
+                        if (!active) return
+                        payload = { city: target }
+                    }
+                }
+                const weather = await request<Conditions>('kitchen/weather', 'POST', undefined, payload, 35000)
                 if (!active) return
                 if (!weather?.city || !Number.isFinite(weather.celsius)) throw new Error()
+                const label = target || [weather.city, weather.country].filter(Boolean).join(', ')
                 setReport(weather)
                 setNow(Date.now() / 1000)
-                setCity(target)
+                setCity(label)
                 setEditing(false)
-                const entry: Cache = { manual: !!query.city, city: target, time: Date.now(), weather }
+                const entry: Cache = { manual: !!query.city, city: label, time: Date.now(), weather }
                 try { sessionStorage.setItem(cacheKey, JSON.stringify(entry)) } catch { /* Optional cache */ }
             } catch (err) {
                 if (!active) return
@@ -87,7 +115,7 @@ export function WeatherReport() {
                 setEditing(true)
                 setError(err instanceof ApiError ? err.message : target
                     ? 'Weather is unavailable. Try again or enter another city.'
-                    : 'Enter your city to see local weather.')
+                    : 'Could not detect your location. Allow location access or enter your city.')
             } finally {
                 if (active) {
                     setPending(false)
@@ -122,14 +150,14 @@ export function WeatherReport() {
             <div className="rain-outlook"><CloudRain size={26}/><div><span>Rain outlook</span><strong>{forecast}</strong></div></div>
         </div>}
         {editing && <div className="weather-edit">
-            <div><b>{error || 'Change city'}</b>
-                <p>GeoJS estimates your city from your IP. Only the city goes to OpenWeather.</p>
+            <div><b>{error || 'Change location'}</b>
+                <p>Detect uses your browser location for local area weather, with GeoJS IP fallback.</p>
             </div>
-            <form onSubmit={e => { e.preventDefault(); if (city.trim()) setQuery({city: city.trim(), refresh: true}) }}>
-                <input required aria-label="City" maxLength={60} value={city} placeholder="City, e.g. Pune, IN" onChange={e => setCity(e.target.value)}/>
+            <form onSubmit={e => { e.preventDefault(); if (city.trim()) setQuery({city: city.trim(), gps: false, refresh: true}) }}>
+                <input required aria-label="City" maxLength={60} value={city} placeholder="City or area, e.g. Baner, Pune" onChange={e => setCity(e.target.value)}/>
                 <button className="action" disabled={pending || !city.trim()}>Show weather</button>
-                <button type="button" aria-label="Detect city" title="Detect city" disabled={pending}
-                    onClick={() => setQuery({city:'', refresh:true})}><LocateFixed size={20}/></button>
+                <button type="button" aria-label="Detect city" title="Detect my area" disabled={pending}
+                    onClick={() => setQuery({city:'', gps: true, refresh: true})}><LocateFixed size={20}/></button>
                 {report && <button type="button" aria-label="Close" onClick={() => setEditing(false)}><X size={18}/></button>}
             </form>
         </div>}

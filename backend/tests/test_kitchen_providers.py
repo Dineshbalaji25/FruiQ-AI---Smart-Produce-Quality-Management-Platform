@@ -112,6 +112,20 @@ def test_nutrition_cache_and_macro_units(client, network):
     assert network.call_args.kwargs['headers']['X-Api-Key'] == 'fdc-test'
 
 
+def test_weather_coordinates_lookup_and_validation(client, network):
+    client.application.config.update(OPENWEATHER_API_KEY='test')
+    network.return_value = reply({'name': 'Baner', 'main': {'temp': 26.5, 'humidity': 70}, 'sys': {'country': 'IN'}})
+    response = client.post(ROOT+'weather', json={'lat': 18.55901, 'lon': 73.78681})
+    assert response.status_code == 200
+    assert response.json['city'] == 'Baner'
+    assert network.call_args.kwargs['params']['lat'] == 18.559
+    assert network.call_args.kwargs['params']['lon'] == 73.787
+    assert client.post(ROOT+'weather', json={'lat': 18.5594, 'lon': 73.7869}).status_code == 200
+    assert network.call_count == 1
+    assert client.post(ROOT+'weather', json={'lat': 99, 'lon': 73}).status_code == 400
+    assert client.post(ROOT+'weather', json={'lat': 18.5}).status_code == 400
+
+
 def test_weather_limits_and_no_secret_in_output(client, network):
     client.application.config.update(OPENWEATHER_API_KEY='private', KITCHEN_LOOKUP_LIMIT=1)
     network.return_value = reply({'name':'Delhi','main':{'temp':27.2, 'humidity':78}, 'sys':{'country':'IN'}})

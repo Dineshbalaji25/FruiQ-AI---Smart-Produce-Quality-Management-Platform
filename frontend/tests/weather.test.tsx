@@ -62,3 +62,19 @@ it('allows manual lookup when automatic location fails and shows partial weather
     fireEvent.click(screen.getByRole('button',{name:'Change city'}))
     expect(screen.getByLabelText('City')).toBeTruthy()
 })
+
+it('uses browser geolocation for area-level weather when Detect city is clicked', async () => {
+    const fetch = vi.fn()
+        .mockRejectedValueOnce(new Error('ip blocked'))
+        .mockResolvedValueOnce(Response.json({ ...current, city: 'Baner', forecast: null }))
+    vi.stubGlobal('fetch', fetch)
+    const getCurrentPosition = vi.fn((ok: PositionCallback) => ok({
+        coords: { latitude: 18.559, longitude: 73.786 },
+    } as GeolocationPosition))
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    render(<WeatherReport />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Detect city' }))
+    expect(await screen.findByText(/Baner/)).toBeTruthy()
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ lat: 18.559, lon: 73.786 })
+})
