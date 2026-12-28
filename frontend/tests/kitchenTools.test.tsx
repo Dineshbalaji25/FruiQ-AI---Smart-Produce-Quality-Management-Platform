@@ -106,3 +106,20 @@ it('sends only selected ingredients and language, then offers missing ingredient
     fireEvent.click(screen.getByRole('link', { name: 'Shopping list' }))
     expect(screen.getByText('Milk')).toBeTruthy()
 })
+
+it('searches any custom recipe on explicit submit and offers missing ingredients', async () => {
+    const fetch = open()
+    fireEvent.click(screen.getByRole('link', { name: 'Recipes' }))
+    field('Search recipes', 'Paneer butter masala')
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce(Response.json({
+        name: 'Paneer butter masala', minutes: 30, provider: 'Gemini',
+        ingredients: ['Paneer', 'Tomato'], steps: ['Cook gravy.', 'Simmer paneer.'],
+    }))
+    click('Find recipe')
+    expect(await screen.findByText('Cook gravy.')).toBeTruthy()
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ query: 'Paneer butter masala', language: 'English' })
+    click('Add Paneer, Tomato to shopping')
+    fireEvent.click(screen.getByRole('link', { name: 'Shopping list' }))
+    expect(screen.getByText('Paneer')).toBeTruthy()
+})

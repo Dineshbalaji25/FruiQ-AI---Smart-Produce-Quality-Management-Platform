@@ -68,14 +68,22 @@ def receipt():
 def recipe():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
-        return jsonify(error='Choose ingredients from your fridge.'), 400
+        return jsonify(error='Enter a recipe name or choose ingredients from your fridge.'), 400
+    raw_query = body.get('query')
+    query = raw_query.strip() if isinstance(raw_query, str) else None
+    has_query = raw_query is not None
+    if has_query and not valid_query(query):
+        return jsonify(error='Enter a valid recipe name.'), 400
     names = body.get('ingredients')
+    if names is None and has_query:
+        names = []
     language = body.get('language', 'English')
-    if (not isinstance(names, list) or not 1 <= len(names) <= 12 or not all(map(valid_query, names))
+    if (not isinstance(names, list) or len(names) > 12 or (not has_query and not names)
+            or not all(map(valid_query, names))
             or language not in ('English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam')):
-        return jsonify(error='Select up to 12 ingredient names and a supported language.'), 400
+        return jsonify(error='Enter a recipe name or select up to 12 ingredients and a supported language.'), 400
     limit('recipe', 4)
-    return jsonify(generate_recipe(current_app.config, names, language))
+    return jsonify(generate_recipe(current_app.config, names, language, query=query))
 
 
 def lookup(field, provider, ttl):

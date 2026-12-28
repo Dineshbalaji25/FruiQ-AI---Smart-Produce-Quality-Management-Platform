@@ -76,6 +76,18 @@ def test_gemini_sends_only_selected_names_and_handles_fallback(client, network):
     assert network.call_args.kwargs['json']['model'] == 'openai/gpt-oss-20b'
 
 
+def test_recipe_query_search(client, network):
+    client.application.config.update(GEMINI_API_KEY='gemini-test')
+    recipe = dict(name='Paneer butter masala', minutes=30, ingredients=['Paneer', 'Tomato', 'Butter'], steps=['Simmer.'])
+    network.return_value = reply({'candidates':[{'content':{'parts':[{'text':json.dumps(recipe)}]}}]})
+    response = client.post(ROOT+'recipe', json={'query': 'Paneer butter masala', 'language': 'English'})
+    assert response.status_code == 200
+    assert response.json == {**recipe, 'provider': 'Gemini'}
+    assert 'Paneer butter masala' in str(network.call_args.kwargs['json'])
+    assert client.post(ROOT+'recipe', json={'query': 'x@y.org'}).status_code == 400
+    assert client.post(ROOT+'recipe', json={'query': '   '}).status_code == 400
+
+
 def test_malformed_recipe_and_provider_errors_do_not_leak_keys(client, network):
     client.application.config.update(GROQ_API_KEY='test-private')
     network.return_value = reply({'choices':[{'message':{'content':'{"name":"Bad recipe"}'}}]})
